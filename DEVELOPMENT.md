@@ -32,3 +32,5 @@ The crypt's north passage leads to a working refuge and a guarded forge. Defeati
 The WebKit pointer-capture correction passed the Chromium and mobile WebKit workflow on the preceding revision. A dedicated Chromium check also sustained movement while striking with a second touch point in portrait and landscape. Those checks use browser emulation.
 
 The landscape screenshot review revealed the footer was partly offscreen. The mobile layout now reserves room for the entire footer, and browser QA checks both its controls and the combat controls. The initial canvas frame is drawn synchronously so startup visibility does not depend on when WebKit schedules its first animation frame.
+
+The crypt screenshot also showed a shade spawning inside a stone tile. Its spawn moved into the adjacent aisle while keeping its existing save ID. Chromium playthroughs verify that it can participate in the crypt encounter.
