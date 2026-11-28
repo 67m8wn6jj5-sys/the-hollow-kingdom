@@ -142,10 +142,10 @@ for (const [name, engine, mobile] of [
       const saved = await returning.evaluate(() => {
         const {S,p}=window.__hollow.state;
         return {room:S.room,hp:p.hp,key:S.hasKey,chest:S.chest,switches:S.switches,
-          dead:S.dead,votive:S.votive,bells:S.chapelBells};
+          dead:S.dead,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel};
       });
       assert.deepEqual(saved,{room:2,hp:3,key:true,chest:true,switches:[true,false],
-        dead:['1-0'],votive:false,bells:0});
+        dead:['1-0'],votive:false,bells:0,ashsteel:false});
     } finally {
       await legacy.close();
     }

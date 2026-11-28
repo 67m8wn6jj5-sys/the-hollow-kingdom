@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,bells:S.chapelBells,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
@@ -83,6 +83,25 @@ try{
   await walk(176,255,3);
   assert.equal((await state()).room,1,'The chapel should return to the north road');
   await walk(180,136,1);await leaveEast(1);assert.equal((await state()).room,2);
+  await walk(66,136,2);await press('e');
+  await walk(48,136,2);await walk(48,32,2);await walk(64,16,2);await walk(64,0,2);
+  assert.equal((await state()).room,4);
+  await walk(176,63,4);
+  for(let i=0;i<180;i++){
+    const s=await state();
+    const closest=s.enemies.sort((a,b)=>Math.hypot(a.x-s.p.x,a.y-s.p.y)-Math.hypot(b.x-s.p.x,b.y-s.p.y))[0];
+    if(!closest)break;
+    await step([closest.x,closest.y]);
+  }
+  assert.equal((await state()).enemies.length,0,'Defeat the forge guard through player input');
+  await walk(176,62,4);await press('e');
+  assert.equal((await state()).ashsteel,true,'Claim the forge upgrade');
+  await snap('forge');
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.ashsteel);
+  await walk(176,255,4);
+  assert.equal((await state()).room,2);
+  await walk(48,32,2);await walk(48,136,2);
   await walk(66,136,2);await press('e');
   await walk(112,136,2);await walk(112,56,2);await press('e');
   await walk(112,136,2);await walk(112,208,2);await press('e');
