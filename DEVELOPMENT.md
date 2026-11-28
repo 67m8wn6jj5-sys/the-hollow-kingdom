@@ -30,3 +30,5 @@ Wolves and shades can follow the walkable tiles around obstructions. Enemy wind-
 The crypt's north passage leads to a working refuge and a guarded forge. Defeating the smith and his shades unlocks Ashsteel, a permanent equipment upgrade that extends sword reach without changing damage. The forge has its own score phrase, ember effects, hammer-wielding guard, and return path. The input-only route now checks the forge trial and saves the weapon across a reload before the Warden encounter.
 
 The WebKit pointer-capture correction passed the Chromium and mobile WebKit workflow on the preceding revision. A dedicated Chromium check also sustained movement while striking with a second touch point in portrait and landscape. Those checks use browser emulation.
+
+The landscape screenshot review revealed the footer was partly offscreen. The mobile layout now reserves room for the entire footer, and browser QA checks both its controls and the combat controls. The initial canvas frame is drawn synchronously so startup visibility does not depend on when WebKit schedules its first animation frame.

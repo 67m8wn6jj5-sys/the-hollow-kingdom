@@ -19,8 +19,10 @@ for (const [name, engine, mobile] of [
   page.on('pageerror', error => problems.push(error.message));
   try {
     await page.goto(base + '/index.html#test');
-    await page.waitForFunction(() => window.__hollow && document.querySelector('canvas').width > 0);
-    await page.waitForTimeout(350);
+    await page.waitForFunction(() => {
+      const canvas=document.querySelector('canvas');
+      return window.__hollow && canvas.getContext('2d').getImageData(8,8,1,1).data[3]===255;
+    });
     async function snapshot(label) {
       const stats = await page.locator('canvas').evaluate(c => {
         const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -127,9 +129,10 @@ for (const [name, engine, mobile] of [
       await page.setViewportSize({width:852,height:393});
       await page.waitForTimeout(250);
       await snapshot('06-landscape');
-      for(const k of ['left','right','attack','interact']){
-        const b=await page.locator('[data-key='+k+']').boundingBox();
-        assert.ok(b && b.x>=0 && b.y>=0 && b.x+b.width<=852 && b.y+b.height<=393,'Landscape control clipped: '+k);
+      for(const selector of ['[data-key=left]','[data-key=right]','[data-key=attack]','[data-key=interact]','[data-key=roll]','#sound','#reset']){
+        const b=await page.locator(selector).boundingBox();
+        assert.ok(b && b.x>=0 && b.y>=0 && b.x+b.width<=852 && b.y+b.height<=393,
+          'Landscape control clipped: '+selector);
       }
     }
     const legacy = await browser.newContext();
