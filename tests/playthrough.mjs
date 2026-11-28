@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
@@ -64,6 +64,18 @@ try{
   await walk(150,136,0);await leaveEast(0);assert.equal((await state()).room,1);
   await walk(180,136,1);await walk(180,82,1);await press('e');
   assert.equal((await state()).key,true,'Iron key not collected through gameplay');await snap('02-key');
+  await walk(176,16,1);
+  await walk(176,0,1);
+  assert.equal((await state()).room,3,'The north road should lead to the chapel');
+  await walk(176,72,3);await press('e');
+  assert.equal((await state()).votive,true,'The votive should grant a permanent heart');
+  assert.equal((await state()).p.hp,6);
+  await snap('chapel');
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.votive);
+  assert.equal((await state()).p.hp,6,'The extra heart should survive a reload');
+  await walk(176,255,3);
+  assert.equal((await state()).room,1,'The chapel should return to the north road');
   await walk(180,136,1);await leaveEast(1);assert.equal((await state()).room,2);
   await walk(66,136,2);await press('e');
   await walk(112,136,2);await walk(112,56,2);await press('e');

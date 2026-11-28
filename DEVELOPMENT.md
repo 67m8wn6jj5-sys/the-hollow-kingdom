@@ -1,0 +1,12 @@
+# Development notes
+
+## Drowned Chapel and opening pass
+
+- The opening objective stays on the keeper until the player speaks to him. The keeper introduces the Ember and gives a dodge-and-counter hint. Dialogue wraps at the canvas edge.
+- The broken road above the Weeping Wood leads to the Drowned Chapel. Its votive restores health and permanently grants one heart. The chapel, masonry, water, altar and bell phrases are original procedural assets.
+- Strike checks stop at solid tiles. The directional buttons use text glyphs, and touch layouts account for portrait target height and landscape safe areas.
+- Saves retain the original storage key and room indices. Existing saves start with the original five-heart maximum, and the chapel upgrade persists across reloads and refuge retries.
+
+Release validation requires fresh and returning save playthroughs, final arena feedback review, and touchscreen testing in portrait and landscape. Physical iPhone testing is still pending.
+
+The Chromium input-only playthrough went from Ashwick to the chapter victory with the chapel detour and verified the sixth heart after reloading. The shared Chrome session also verified movement, roll, and the keeper interaction visually.
