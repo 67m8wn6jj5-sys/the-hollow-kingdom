@@ -442,12 +442,20 @@ function wireControl(control,getActions,canSlide=false){
   control.addEventListener('pointerdown',e=>{
     if(e.button!==0)return;
     e.preventDefault();
-    control.setPointerCapture(e.pointerId);
+    e.target.setPointerCapture(e.pointerId);
     holdPointer(e,getActions(e));
   });
-  if(canSlide)control.addEventListener('pointermove',e=>{
-    if(held.has(e.pointerId))holdPointer(e,getActions(e));
-  });
+  if(canSlide){
+    const sliding=new Set();
+    control.addEventListener('pointerdown',e=>{if(held.has(e.pointerId))sliding.add(e.pointerId)});
+    window.addEventListener('pointermove',e=>{
+      if(sliding.has(e.pointerId)&&held.has(e.pointerId))holdPointer(e,getActions(e));
+    });
+    for(const event of ['pointerup','pointercancel','lostpointercapture']){
+      control.addEventListener(event,e=>sliding.delete(e.pointerId));
+    }
+    window.addEventListener('blur',()=>sliding.clear());
+  }
   for(const event of ['pointerup','pointercancel','lostpointercapture']){
     control.addEventListener(event,e=>{
       held.delete(e.pointerId);

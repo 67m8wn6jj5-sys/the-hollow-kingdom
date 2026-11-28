@@ -61,12 +61,15 @@ for (const [name, engine, mobile] of [
     const startX=pad.x+pad.width*.83, startY=pad.y+pad.height*.5;
     await page.mouse.move(startX,startY);
     await page.mouse.down();
-    await page.mouse.move(startX,pad.y+pad.height*.17);
-    await page.waitForTimeout(140);
+    await page.waitForFunction(x=>window.__hollow.state.p.x>x+4,beforeSlide.x,{timeout:1500});
+    const beforeCorner=await state();
+    await page.mouse.move(startX,pad.y+pad.height*.17,{steps:4});
+    await page.waitForFunction(({x,y})=>{
+      const p=window.__hollow.state.p;
+      return p.x>x+4 && p.y<y-4;
+    },beforeCorner,{timeout:1500});
     await page.mouse.up();
     const afterSlide=await state();
-    assert.ok(afterSlide.x>beforeSlide.x+4 && afterSlide.y<beforeSlide.y-4,
-      'Sliding from right to the upper corner should move diagonally');
     await page.waitForTimeout(80);
     const afterRelease=await state();
     assert.ok(Math.abs(afterRelease.x-afterSlide.x)<2 && Math.abs(afterRelease.y-afterSlide.y)<2,
