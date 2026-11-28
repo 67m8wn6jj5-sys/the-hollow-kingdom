@@ -150,7 +150,7 @@ button:focus-visible {outline:2px solid #f3cf85;outline-offset:2px}
 #field-journal li+li{margin-top:5px}
 </style></head><body><main>
 <header><h1>THE HOLLOW KINGDOM</h1><small>CHAPTER I · THE LAST EMBER</small></header>
-<div class="screen"><canvas id="game" width="384" height="256" aria-label="The Hollow Kingdom top-down adventure"></canvas></div>
+<div class="screen"><canvas id="game" tabindex="-1" width="384" height="256" aria-label="The Hollow Kingdom top-down adventure"></canvas></div>
 <div class="middle" id="objective" role="status">Speak to the keeper.</div>
 <div class="controls">
   <div class="dpad" role="group" aria-label="Movement">
@@ -691,6 +691,8 @@ function updateEnemy(e,dt){
   if(e.hp<=0)return;
   e.hit=Math.max(0,e.hit-dt);e.cd=Math.max(0,e.cd-dt);
   const distance=dist(e,p),boss=e.type==='boss',wolf=e.type==='wolf';
+  // The lesser shades are bound to the ward. Let the arena teach the Warden's attacks individually.
+  if(S.room===2&&!boss&&p.x>=192){e.mode='idle';return}
   const active=boss?S.switches.every(Boolean)&&p.x>198:distance<125||e.mode!=='idle';
   if(!active){e.mode='idle';return}
   const rage=boss&&e.hp<=5,radius=boss?9:5;
@@ -1547,7 +1549,9 @@ document.addEventListener('visibilitychange',()=>{
 });
 const journal=document.getElementById('field-journal');
 const journalToggle=document.getElementById('journal-toggle');
-function openJournal(){
+let returnFocusToGame=false;
+function openJournal(focusGame){
+  returnFocusToGame=focusGame;
   clearGameInput();
   const gear=[
     S.ashsteel?'Ashsteel · Extended reach':'Iron blade · Close-range strikes',
@@ -1569,9 +1573,10 @@ function openJournal(){
   }
   journal.showModal();
 }
-journalToggle.onclick=openJournal;
+journalToggle.onclick=event=>openJournal(event.detail>0);
+journal.addEventListener('close',()=>{if(returnFocusToGame)C.focus({preventScroll:true})});
 window.addEventListener('keydown',e=>{
-  if(!e.repeat&&e.key.toLowerCase()==='i'&&!journal.open){e.preventDefault();openJournal()}
+  if(!e.repeat&&e.key.toLowerCase()==='i'&&!journal.open){e.preventDefault();openJournal(true)}
 });
 document.getElementById('reset').onclick=()=>{if(!confirm('Start a new adventure and erase saved progress?'))return;S=initial();p.hp=5;dead=false;load(0)};let last=performance.now();function frame(t){let dt=Math.min(.04,(t-last)/1000);last=t;if(!journal.open){update(dt);render();}requestAnimationFrame(frame)}render();requestAnimationFrame(frame);
 // Deterministic test hook only when explicitly enabled by URL.

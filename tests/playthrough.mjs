@@ -31,12 +31,12 @@ async function step(target,opts={}){
   let attack=false;
   if(nearby){
     const ex=nearby.x-p.x,ey=nearby.y-p.y,d=Math.hypot(ex,ey);
-    if(d<35 && p.cd<.07 && !opts.noFight){
+    if(d<35 && p.cd<.035 && !opts.noFight){
       // Aim at nearby threats with ordinary directional input, then swing.
       dx=ex;dy=ey;attack=true;attacks++;
     }
   }
-  await controls([...dirs(dx,dy),...(attack?['Space']:[])]);
+  await controls([...dirs(dx,dy,attack?1:4),...(attack?['Space']:[])]);
   await advance(80);ticks++;
 }
 async function walk(x,y,room,limit=180){
@@ -44,7 +44,7 @@ async function walk(x,y,room,limit=180){
     const s=await state();
     if(s.room!==room){await controls([]);return s;}
     if(Math.hypot(s.p.x-x,s.p.y-y)<7){await controls([]);return s;}
-    await step([x,y]);
+    await step([x,y],{noFight:room===2});
   }
   throw new Error('Could not reach '+[x,y]+' '+JSON.stringify(await state()));
 }

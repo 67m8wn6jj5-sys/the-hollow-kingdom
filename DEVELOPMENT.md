@@ -59,3 +59,9 @@ Pinned technical references for this pass:
 These projects inform design and technical analysis. The candidate contains original drawing and sound synthesis code. Reference screenshots belong in comparison materials only.
 
 Regression runs can verify collision, saved progress, and route availability. Release evaluation still requires a visible touch-only session with no debug state or fixture, a timed human run to evaluate pacing, and approval from the player. Measure real-device performance separately from desktop browser emulation. Keep the release branch and GitHub Pages untouched pending approval.
+
+[Visual comparison and remaining quality gaps](docs/quality-comparison.md) pairs the prior release with the redesign and records what each benchmark still does better.
+
+The Warden regression exposed a keyboard focus conflict: after a pointer-opened journal closed, Space reactivated Journal. Closing a journal opened by pointer or the I shortcut now returns focus to the canvas. Keyboard navigation through the Journal button keeps native focus restoration.
+
+The Warden playthrough also exposed a pacing problem: both crypt shades followed the player into the arena and attacked during the boss's recovery windows. The ward now stops their pursuit at the arena threshold, keeping the fight focused on reading the Warden’s patterns. The regression route crosses the crypt and turns the lamps before taking on the boss.
