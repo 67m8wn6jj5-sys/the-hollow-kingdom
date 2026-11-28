@@ -44,3 +44,18 @@ Reloads now restore the entrance the player used to enter the current room. Exis
 ## Chapter I v0.4 release verification
 
 The complete chapter was played through with browser touch events in a 393 × 852 mobile Chromium viewport. The route covered the chapel puzzle, forge trial, simultaneous move and strike input, Warden dodges, and the saved return to Ashwick. Desktop Chromium and iPhone-sized WebKit also passed the draft workflow. Touchscreen results use browser emulation. Physical iPhone timing and performance were not measured.
+
+## Quality redesign and acceptance gate
+
+The v0.4 candidate relied on uniform scenery, instantaneous sword hits, a two-interaction ward and dead-end optional branches. The redesign prioritizes recognizable landmarks, attack timing and spatial commitment, reusable puzzle clues, and a shortcut that makes the optional forge change the route. The field journal preserves known clues and shows earned equipment. Existing save fields still represent cleared wards and completed chapel puzzles.
+
+Pinned technical references for this pass:
+
+- [Mystery of Solarus DX](https://gitlab.com/solarus-games/games/zsdx/-/tree/e904d7904d74a97a50992b1340431d5d8f341d69). Compare village landmarks, gaps between attack opportunities, and visually distinct dungeon machinery.
+- [Solarus engine](https://gitlab.com/solarus-games/solarus/-/tree/4339fd05b242a51d8cdc0ba562adbb5e2a7017cc). Compare the separation of entity movement, collision, state, and presentation.
+- [Children of Solarus](https://gitlab.com/solarus-games/games/children-of-solarus/-/tree/ea57c2b76cc43690efa28f222082f9438d4d2e6d). Compare environmental affordances and foreground/background layering. Its license file still calls out Nintendo-content placeholders despite the free-assets remake goal.
+- [Nintendo's original A Link to the Past manual](https://www.nintendo.co.jp/clvs/manuals/common/pdf/CLV-P-SAAEE.pdf). Compare visual priorities for direction, equipped items, and objectives.
+
+These projects inform design and technical analysis. The candidate contains original drawing and sound synthesis code. Reference screenshots belong in comparison materials only.
+
+Regression runs can verify collision, saved progress, and route availability. Release evaluation still requires a visible touch-only session with no debug state or fixture, a timed human run to evaluate pacing, and approval from the player. Measure real-device performance separately from desktop browser emulation. Keep the release branch and GitHub Pages untouched pending approval.

@@ -72,7 +72,8 @@ try{
   await walk(176,122,3);await walk(106,122,3);await press('e');
   assert.equal((await state()).bells,0,'Ringing the great bell first should leave the altar sealed');
   await walk(246,122,3);await press('e');assert.equal((await state()).bells,1);
-  await walk(106,122,3);await press('e');assert.equal((await state()).bells,2);
+  await walk(106,122,3);await press('e');assert.equal((await state()).bells,1);
+  await walk(246,122,3);await press('e');assert.equal((await state()).bells,2);
   await walk(176,122,3);await walk(176,72,3);await press('e');
   assert.equal((await state()).votive,true,'The votive should grant a permanent heart');
   assert.equal((await state()).p.hp,6);
@@ -99,12 +100,21 @@ try{
   await snap('forge');
   await page.reload();
   await page.waitForFunction(()=>window.__hollow?.state.S.ashsteel);
-  await walk(176,255,4);
-  assert.equal((await state()).room,2);
-  await walk(48,32,2);await walk(48,136,2);
+  await walk(176,0,4);
+  assert.equal((await state()).room,1,'Ashsteel opens the forge spillway into the wood');
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.entrySide==='spillway');
+  assert.ok((await state()).p.x>300,'The spillway landing survives a reload');
+  await walk(324,136,1);await leaveEast(1);assert.equal((await state()).room,2);
   await walk(66,136,2);await press('e');
+  await walk(147,127,2);await press('e');
+  await page.getByRole('button',{name:'Journal'}).click();
+  await page.getByText('Crypt relief · Crescent in the north lamp, full sun in the south.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
   await walk(112,136,2);await walk(112,56,2);await press('e');
   await walk(112,136,2);await walk(112,208,2);await press('e');
+  assert.deepEqual((await state()).switches,[true,false],'A southern crescent leaves the ward shut');
+  await press('e');
   assert.deepEqual((await state()).switches,[true,true]);await snap('03-ward');
   // Restore at the crypt refuge before facing the boss.
   await walk(112,136,2);await walk(66,136,2);await press('e');
