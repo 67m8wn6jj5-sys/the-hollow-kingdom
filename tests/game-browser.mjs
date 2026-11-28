@@ -1,0 +1,110 @@
+import { chromium, webkit } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+
+const base = process.env.GAME_URL || 'http://127.0.0.1:8000';
+await fs.mkdir('qa-artifacts', { recursive: true });
+const errors = [];
+for (const [name, engine, mobile] of [
+  ['desktop-chromium', chromium, false],
+  ['iphone-webkit', webkit, true],
+]) {
+  const browser = await engine.launch({ headless: true });
+  const context = await browser.newContext(mobile ? {
+    viewport: { width: 393, height: 852 }, deviceScaleFactor: 3,
+    isMobile: true, hasTouch: true,
+  } : { viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  try {
+    await page.goto(base + '/index.html#test');
+    await page.waitForFunction(() => window.__hollow && document.querySelector('canvas').width > 0);
+    await page.waitForTimeout(350);
+    async function snapshot(label) {
+      const stats = await page.locator('canvas').evaluate(c => {
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const colors = new Set();
+        let visible = 0, count = 0;
+        for(let i=0;i<d.length;i+=64){
+          const [r,g,b,a]=[d[i],d[i+1],d[i+2],d[i+3]];
+          colors.add((r<<16)|(g<<8)|b);
+          if(a>200 && r+g+b>90) visible++;
+          count++;
+        }
+        return {colors:colors.size,visible:visible/count};
+      });
+      assert.ok(stats.colors>50 && stats.visible>.3, 'Canvas is blank or nearly uniform: '+JSON.stringify(stats));
+      await page.screenshot({path:'qa-artifacts/'+name+'-'+label+'.png'});
+    }
+    const state = () => page.evaluate(() => ({
+      room:window.__hollow.state.S.room,x:window.__hollow.state.p.x,
+      y:window.__hollow.state.p.y,key:window.__hollow.state.S.hasKey,
+      switches:window.__hollow.state.S.switches,won:window.__hollow.state.S.won,
+      hp:window.__hollow.state.p.hp
+    }));
+    await snapshot('01-village');
+    if(mobile) {
+      for(const key of ['up','down','left','right','attack','interact']){
+        const box=await page.locator('[data-key='+key+']').boundingBox();
+        assert.ok(box && box.width>=32 && box.height>=30 && box.x>=0 && box.y>=0 &&
+          box.x+box.width<=393 && box.y+box.height<=852, 'Touch button outside viewport: '+key);
+      }
+      // Actual touch input in a mobile WebKit context.
+      await page.locator('[data-key=attack]').tap();
+      // The sword cooldown persists long enough to verify the input event reached the engine.
+      assert.ok(await page.evaluate(()=>window.__hollow.state.p.cd>0),'Touch attack did not reach game');
+    }
+    const x0=(await state()).x;
+    const right=page.locator('[data-key=right]');
+    await right.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    assert.ok((await state()).x>x0+10,'On-screen movement failed');
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction(()=>window.__hollow.state.S.room===1,{},{timeout:10000});
+    await page.keyboard.up('ArrowRight');
+    await snapshot('02-forest');
+    // Controlled positions isolate the interaction/combat logic from pathfinding.
+    await page.evaluate(()=>{let p=window.__hollow.state.p;p.x=180;p.y=64;});
+    if(mobile) await page.locator('[data-key=interact]').tap();
+    else await page.keyboard.press('e');
+    await page.waitForFunction(()=>window.__hollow.state.S.hasKey);
+    await page.evaluate(()=>{const a=window.__hollow;a.state.p.x=372;a.state.p.y=136;});
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction(()=>window.__hollow.state.S.room===2,{},{timeout:3000});
+    await page.keyboard.up('ArrowRight');
+    await snapshot('03-crypt');
+    for(const y of [48,208]){
+      await page.evaluate(y=>{let p=window.__hollow.state.p;p.x=112;p.y=y;},y);
+      if(mobile) await page.locator('[data-key=interact]').tap();
+      else await page.keyboard.press('e');
+      await page.waitForTimeout(100);
+    }
+    assert.deepEqual((await state()).switches,[true,true]);
+    await snapshot('04-open-ward');
+    // Deterministic boss combat, using the actual game damage routine.
+    await page.evaluate(()=>{const a=window.__hollow, b=a.state.enemies.find(e=>e.type==='boss');
+      for(let i=0;i<10;i++){Object.assign(a.state.p,{x:b.x-22,y:b.y,dx:1,dy:0,cd:0});a.slash();}});
+    assert.equal((await state()).won,true);
+    await snapshot('05-victory');
+    await page.reload();
+    await page.waitForFunction(()=>window.__hollow?.state.S.won);
+    assert.equal((await state()).key,true,'Save not restored');
+    if(mobile){
+      await page.setViewportSize({width:852,height:393});
+      await snapshot('06-landscape');
+      for(const k of ['left','right','attack','interact']){
+        const b=await page.locator('[data-key='+k+']').boundingBox();
+        assert.ok(b && b.x>=0 && b.y>=0 && b.x+b.width<=852 && b.y+b.height<=393,'Landscape control clipped: '+k);
+      }
+    }
+    assert.deepEqual(problems,[],'Browser runtime errors');
+    console.log(name+': PASS');
+  } catch(error) {
+    errors.push(name+': '+error.stack);
+    await page.screenshot({path:'qa-artifacts/'+name+'-failure.png'}).catch(()=>{});
+  } finally { await browser.close(); }
+}
+if(errors.length) { console.error(errors.join('\n')); process.exitCode=1; }
