@@ -53,7 +53,7 @@ for (const [name, engine, mobile] of [
       // Actual touch input in a mobile WebKit context.
       await page.locator('[data-key=attack]').tap();
       // The sword cooldown persists long enough to verify the input event reached the engine.
-      assert.ok(await page.evaluate(()=>window.__hollow.state.p.cd>0),'Touch attack did not reach game');
+      await page.waitForFunction(()=>window.__hollow.state.p.cd>0, null, {timeout:1000});
     }
     const x0=(await state()).x;
     const right=page.locator('[data-key=right]');
@@ -94,6 +94,7 @@ for (const [name, engine, mobile] of [
     assert.equal((await state()).key,true,'Save not restored');
     if(mobile){
       await page.setViewportSize({width:852,height:393});
+      await page.waitForTimeout(250);
       await snapshot('06-landscape');
       for(const k of ['left','right','attack','interact']){
         const b=await page.locator('[data-key='+k+']').boundingBox();
