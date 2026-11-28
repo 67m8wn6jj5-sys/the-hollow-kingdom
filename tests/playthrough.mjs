@@ -1,0 +1,99 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const base=process.env.GAME_URL||'http://127.0.0.1:8000';
+await fs.mkdir('qa-artifacts',{recursive:true});
+const browser=await chromium.launch({headless:true});
+const page=await browser.newPage({viewport:{width:393,height:852},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+let held=new Set();
+const state=()=>page.evaluate(()=>{
+  const {S,p,enemies,dead}=window.__hollow.state;
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+});
+const controls=async (wanted=[])=>{
+  const next=new Set(wanted);
+  for(const k of held)if(!next.has(k))await page.keyboard.up(k);
+  for(const k of next)if(!held.has(k))await page.keyboard.down(k);
+  held=next;
+};
+const advance=ms=>page.clock.runFor(ms);
+const press=async k=>{await controls([]);await page.keyboard.press(k);await advance(65);};
+function dirs(dx,dy,threshold=4){
+  return [...(Math.abs(dx)>threshold?[dx>0?'ArrowRight':'ArrowLeft']:[]),...(Math.abs(dy)>threshold?[dy>0?'ArrowDown':'ArrowUp']:[])];
+}
+let ticks=0,rolls=0,attacks=0;
+async function step(target,opts={}){
+  const s=await state(),p=s.p;
+  if(s.dead)throw new Error('Player defeated at '+JSON.stringify(s));
+  let dx=target[0]-p.x,dy=target[1]-p.y;
+  const nearby=s.enemies.filter(e=>e.type!=='boss').sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
+  let attack=false;
+  if(nearby){
+    const ex=nearby.x-p.x,ey=nearby.y-p.y,d=Math.hypot(ex,ey);
+    if(d<35 && p.cd<.07 && !opts.noFight){
+      // Aim at nearby threats with ordinary directional input, then swing.
+      dx=ex;dy=ey;attack=true;attacks++;
+    }
+  }
+  await controls([...dirs(dx,dy),...(attack?['Space']:[])]);
+  await advance(80);ticks++;
+}
+async function walk(x,y,room,limit=180){
+  for(let i=0;i<limit;i++){
+    const s=await state();
+    if(s.room!==room){await controls([]);return s;}
+    if(Math.hypot(s.p.x-x,s.p.y-y)<7){await controls([]);return s;}
+    await step([x,y]);
+  }
+  throw new Error('Could not reach '+[x,y]+' '+JSON.stringify(await state()));
+}
+async function leaveEast(room){
+  for(let i=0;i<160;i++){
+    const s=await state();if(s.room!==room){await controls([]);return s;}
+    await step([390,136]);
+  }throw new Error('East exit blocked '+JSON.stringify(await state()));
+}
+async function snap(n){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-'+n+'.png'});}
+try{
+  await page.clock.install();
+  await page.goto(base+'/index.html#test');
+  await page.waitForFunction(()=>!!window.__hollow);
+  await advance(750);await snap('01-start');
+  await walk(123,120,0);await press('e');
+  await walk(150,136,0);await leaveEast(0);assert.equal((await state()).room,1);
+  await walk(180,136,1);await walk(180,82,1);await press('e');
+  assert.equal((await state()).key,true,'Iron key not collected through gameplay');await snap('02-key');
+  await walk(180,136,1);await leaveEast(1);assert.equal((await state()).room,2);
+  await walk(66,136,2);await press('e');
+  await walk(112,136,2);await walk(112,56,2);await press('e');
+  await walk(112,136,2);await walk(112,208,2);await press('e');
+  assert.deepEqual((await state()).switches,[true,true]);await snap('03-ward');
+  // Restore at the crypt refuge before facing the boss.
+  await walk(112,136,2);await walk(66,136,2);await press('e');
+  await walk(112,136,2);await walk(235,136,2);
+  for(let i=0;i<650;i++){
+    const s=await state(),p=s.p,b=s.enemies.find(e=>e.type==='boss');
+    if(s.won)break;if(s.dead)throw new Error('Boss defeated player: '+JSON.stringify(s));if(!b)throw new Error('Missing boss');
+    let dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);
+    let safeX=p.x-dx/(d||1)*32,safeY=p.y-dy/(d||1)*32;
+    // Retreat or dodge telegraphed attacks, reposition inside the arena.
+    if(b.mode==='windup'||b.mode==='strike'){
+      if(safeX<215||safeX>361){safeX=p.x;safeY=p.y+(p.y>128?-36:36);}
+      if(safeY<29||safeY>225){safeY=p.y;safeX=p.x+(p.x>287?-36:36);}
+      let k=dirs(safeX-p.x,safeY-p.y);
+      if(p.rollCd<.04 && (b.mode==='strike'||b.timer<.20) && d<48){await controls(k);await page.keyboard.press('Shift');rolls++;}
+      else await controls(k);
+    }else if(d>34)await controls(dirs(dx,dy));
+    else if(p.cd<.08 && p.roll<=0){await controls([...dirs(dx,dy,2),'Space']);attacks++;}
+    else if(d<19)await controls(dirs(-dx,-dy));
+    else await controls([]);
+    await advance(80);ticks++;
+    if(i===100)await snap('04-boss');
+  }
+  assert.equal((await state()).won,true,'Boss not defeated using player inputs');
+  await snap('05-victory');
+  assert.deepEqual(errors,[]);
+  console.log('PLAYTHROUGH PASS',JSON.stringify({ticks,rolls,attacks,state:await state()}));
+}catch(e){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-failure.png'});console.error('PLAYTHROUGH FAIL',e);process.exitCode=1;}
+finally{await browser.close();}
