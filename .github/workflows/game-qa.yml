@@ -29,7 +29,18 @@ jobs:
             curl -fsS http://127.0.0.1:8000/index.html > /dev/null && break
             sleep 1
           done
+          mkdir -p qa-artifacts
+          cp index.html qa-artifacts/tested-build.html
           node tests/game-browser.mjs
+      - name: Play the entire adventure with game controls
+        if: always()
+        run: |
+          python3 -m http.server 8001 > /tmp/playthrough-server.log 2>&1 &
+          for i in {1..20}; do
+            curl -fsS http://127.0.0.1:8001/index.html > /dev/null && break
+            sleep 1
+          done
+          GAME_URL=http://127.0.0.1:8001 node tests/playthrough.mjs
       - name: Retain visual evidence
         if: always()
         uses: actions/upload-artifact@v4
