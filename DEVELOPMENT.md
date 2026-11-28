@@ -34,3 +34,7 @@ The WebKit pointer-capture correction passed the Chromium and mobile WebKit work
 The landscape screenshot review revealed the footer was partly offscreen. The mobile layout now reserves room for the entire footer, and browser QA checks both its controls and the combat controls. The initial canvas frame is drawn synchronously so startup visibility does not depend on when WebKit schedules its first animation frame.
 
 The crypt screenshot also showed a shade spawning inside a stone tile. Its spawn moved into the adjacent aisle while keeping its existing save ID. Chromium playthroughs verify that it can participate in the crypt encounter.
+
+## The Last Ember returns to Ashwick
+
+Defeating the Bell Warden exposes the Ember at the altar. The player carries it back to the keeper, where the village windows light up and the chapter ends. The carried Ember and completion are saved independently of the existing Warden victory flag, so players with older victory saves can still claim the Ember and finish the return. The browser playthrough now covers both events and reloads during and after the return.

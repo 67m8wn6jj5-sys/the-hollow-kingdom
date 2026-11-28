@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
@@ -130,6 +130,18 @@ try{
   }
   assert.equal((await state()).won,true,'Boss not defeated using player inputs');
   await snap('05-victory');
+  await walk(268,136,2);await walk(337,136,2);await press('e');
+  assert.equal((await state()).carryingEmber,true);
+  await walk(-6,136,2);assert.equal((await state()).room,1);
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.carryingEmber);
+  await walk(-6,136,1);assert.equal((await state()).room,0);
+  await walk(123,136,0);await press('e');
+  assert.equal((await state()).rekindled,true);
+  assert.equal((await state()).carryingEmber,false);
+  await snap('06-ashwick-rekindled');
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.rekindled);
   assert.deepEqual(errors,[]);
   console.log('PLAYTHROUGH PASS',JSON.stringify({ticks,rolls,attacks,state:await state()}));
 }catch(e){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-failure.png'});console.error('PLAYTHROUGH FAIL',e);process.exitCode=1;}
