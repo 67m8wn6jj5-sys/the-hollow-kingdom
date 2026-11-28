@@ -10,7 +10,7 @@
   .dpad{grid-template-columns:repeat(3,36px);grid-template-rows:repeat(3,44px)}
   .act.dodge{height:44px!important}
 }
-</style></head><body><main><header><h1>THE HOLLOW KINGDOM</h1><small>CHAPTER I · THE LAST EMBER · v0.4 DEV</small></header><div class="screen"><canvas id="game" width="384" height="256" aria-label="The Hollow Kingdom top-down adventure"></canvas></div><div class="controls"><div class="dpad"><button class="pad" data-key="up" style="grid-area:1/2" aria-label="Move up">▴</button><button class="pad" data-key="left" style="grid-area:2/1" aria-label="Move left">◂</button><button class="pad" data-key="right" style="grid-area:2/3" aria-label="Move right">▸</button><button class="pad" data-key="down" style="grid-area:3/2" aria-label="Move down">▾</button></div><div class="middle" id="objective" aria-live="polite">Speak to the keeper.</div><div class="actions"><button class="act" data-key="attack"><span>⚔</span>STRIKE</button><button class="act" data-key="interact"><span>✦</span>USE</button><button class="act dodge" data-key="roll" aria-label="Dodge roll"><span>↷</span>ROLL</button></div></div><div class="bottom"><div class="help">Touch controls or WASD / arrows · Space = strike · E = use · Shift = roll</div><button class="minor" id="reset">New adventure</button> <button class="minor" id="sound">Sound: off</button></div></main><script>
+</style></head><body><main><header><h1>THE HOLLOW KINGDOM</h1><small>CHAPTER I · THE LAST EMBER · v0.4 DEV</small></header><div class="screen"><canvas id="game" width="384" height="256" aria-label="The Hollow Kingdom top-down adventure"></canvas></div><div class="controls"><div class="dpad"><button class="pad" data-key="up" style="grid-area:1/2" aria-label="Move up">▴</button><button class="pad" data-key="left" style="grid-area:2/1" aria-label="Move left">◂</button><button class="pad" data-key="right" style="grid-area:2/3" aria-label="Move right">▸</button><button class="pad" data-key="down" style="grid-area:3/2" aria-label="Move down">▾</button></div><div class="middle" id="objective" aria-live="polite">Speak to the keeper.</div><div class="actions"><button class="act" data-key="attack"><span>⚔︎</span>STRIKE</button><button class="act" data-key="interact"><span>✦</span>USE</button><button class="act dodge" data-key="roll" aria-label="Dodge roll"><span>↷</span>ROLL</button></div></div><div class="bottom"><div class="help">Touch controls or WASD / arrows · Space = strike · E = use · Shift = roll</div><button class="minor" id="reset">New adventure</button> <button class="minor" id="sound">Sound: off</button></div></main><script>
 (()=>{'use strict';const C=document.getElementById('game'),g=C.getContext('2d');g.imageSmoothingEnabled=true;const W=384,H=256,T=16,cols=24,rows=16;const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),rnd=(x,y,n=0)=>((Math.imul(x+79,374761393)^Math.imul(y+31,668265263)^Math.imul(n+1,1274126177))>>>0)%997/997;const keys=new Set(),held=new Map(),directionPresses=new Set();let attackReq=false,useReq=false,rollReq=false,audio=null,sound=false,nextNote=0,noteIndex=0;const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)},txt=(s,x,y,c='#e2d9b8',size=9)=>{g.font=`${size}px monospace`;g.fillStyle=c;g.fillText(s,x,y)},ellipse=(x,y,rx,ry,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill()};function tone(f=220,d=.08,type='triangle'){if(!sound)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume();const o=audio.createOscillator(),a=audio.createGain();o.type=type;o.frequency.setValueAtTime(f,audio.currentTime);o.frequency.exponentialRampToValueAtTime(f*.65,audio.currentTime+d);a.gain.setValueAtTime(.055,audio.currentTime);a.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(a);a.connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
 // Original sparse bell phrases, synthesized only after the sound toggle is used.
 const phrases=[[50,57,53,48],[45,52,48,43],[38,45,41,36],[48,55,51,46]];
@@ -40,8 +40,15 @@ const shrine=make('s','w');
 fill(shrine,10,15,2,1,'s');
 fill(shrine,4,4,3,2,'r');fill(shrine,17,4,3,2,'r');
 fill(shrine,4,10,2,2,'r');fill(shrine,18,10,2,2,'r');
-const maps=[v,f,d,shrine],names=['ASHWICK · RUINED VILLAGE','THE WEEPING WOOD','CRYPT OF THE BELL WARDEN','THE DROWNED CHAPEL'];const initial=()=>({room:0,hp:5,hasKey:false,switches:[false,false],won:false,dead:[],chest:false,metKeeper:false,votive:false});let S=initial();try{const a=JSON.parse(localStorage.getItem('hollow-kingdom-v1'));if(a&&Number.isInteger(a.room)&&a.room>=0&&a.room<maps.length&&Array.isArray(a.switches)&&Array.isArray(a.dead))S={...S,...a}}catch(e){}const maxHealth=()=>S.votive?6:5;let p={x:52,y:136,dx:1,dy:0,hp:Number.isFinite(S.hp)?clamp(S.hp,1,maxHealth()):maxHealth(),inv:0,slash:0,cd:0,roll:0,rollCd:0,rx:1,ry:0},enemies=[],particles=[],msg='',msgTime=0,clock=0,dead=false;const objects=[[{x:123,y:110,type:'npc'},{x:150,y:184,type:'fire'}],[{x:180,y:64,type:'chest'},{x:145,y:42,type:'marker'},{x:330,y:136,type:'gate'}],[{x:112,y:48,type:'switch',i:0},{x:112,y:208,type:'switch',i:1},{x:66,y:136,type:'fire'},{x:347,y:136,type:'altar'}],[{x:176,y:64,type:'votive'},{x:106,y:122,type:'fire'},{x:246,y:122,type:'fire'}]];const spawn=[[ ],[[96,107,'wolf'],[172,166,'wolf'],[268,107,'wolf']],[[84,76,'shade'],[144,175,'shade'],[310,136,'boss']],[]];function save(){try{localStorage.setItem('hollow-kingdom-v1',JSON.stringify({...S,hp:p.hp}))}catch(e){}}function say(t,n=3.6){msg=t;msgTime=n}function load(room,side='left'){S.room=room;noteIndex=0;nextNote=clock+.3;p.x=side==='right'?356:room===0?52:28;p.y=136;if(room===3||side==='north'){p.x=176;p.y=room===3?228:26}p.inv=.6;p.slash=0;p.roll=0;p.rollCd=0;p.cd=0;enemies=spawn[room].map(([x,y,type],i)=>({x,y,type,id:room+'-'+i,hp:type==='boss'?10:type==='shade'?3:2,max:type==='boss'?10:type==='shade'?3:2,hit:0,cd:.4+i*.1,phase:i,mode:'idle',timer:0,ax:0,ay:0,attackCount:0})).filter(e=>!S.dead.includes(e.id));save();say(room===0?'Speak to the keeper.':room===1?'Find the iron key in the woods.':room===2?'Light both braziers to open the ward.':'A bell tolls beneath the stone.',3)}load(S.room);if(S.won)say('The Last Ember is yours.',5);
-function tile(x,y){if(x<0||x>=W||y<0||y>=H)return 'w';return maps[S.room][Math.floor(y/T)][Math.floor(x/T)]}function solid(x,y){const t=tile(x,y);return 'thrw'.includes(t)||(t==='D'&&!S.switches.every(Boolean))}function move(o,dx,dy,r=5){let can=(x,y)=>!solid(x-r,y-r)&&!solid(x+r,y-r)&&!solid(x-r,y+r)&&!solid(x+r,y+r);if(can(o.x+dx,o.y))o.x+=dx;if(can(o.x,o.y+dy))o.y+=dy}function nearest(){return objects[S.room].filter(o=>o.type!=='chest'||!S.chest).sort((a,b)=>dist(a,p)-dist(b,p))[0]}function interact(){let o=nearest();if(!o||dist(o,p)>30){say('Move closer to an object.',1.4);return}switch(o.type){case'npc':S.metKeeper=true;save();say('Keeper: The Warden stole our last ember. Follow the east road. Roll past his swing, then strike.',7);break;case'marker':say('The carving reads: Follow the broken road north. Leave your grief at the chapel.',6);break;case'votive':if(S.votive){say('An ember still burns for the missing.',4);break}S.votive=true;p.hp=maxHealth();save();burst(o.x,o.y,'#f5c875',20);tone(520,.35);say('Votive recovered. Your maximum health increased.',5);break;case'fire':p.hp=maxHealth();p.rollCd=0;save();say('You rest. Health restored.');tone(400,.2);break;case'chest':S.chest=S.hasKey=true;save();say('Iron key acquired! The crypt lies east.');tone(600,.22);break;case'gate':say(S.hasKey?'The iron key opens the crypt. Walk east.':'The iron key is hidden north of the path.');break;case'switch':S.switches[o.i]=true;save();say(S.switches.every(Boolean)?'The ward opens. Face the Warden!':'Brazier lit. Find the other.');tone(330,.2);break;case'altar':if(S.won)say('The Last Ember burns again. Chapter complete!',5);else say('The Warden still holds the Ember.');break}}
+const maps=[v,f,d,shrine],names=['ASHWICK · RUINED VILLAGE','THE WEEPING WOOD','CRYPT OF THE BELL WARDEN','THE DROWNED CHAPEL'];const initial=()=>({room:0,hp:5,hasKey:false,switches:[false,false],won:false,dead:[],chest:false,metKeeper:false,votive:false,chapelBells:0});let S=initial();try{const a=JSON.parse(localStorage.getItem('hollow-kingdom-v1'));if(a&&Number.isInteger(a.room)&&a.room>=0&&a.room<maps.length&&Array.isArray(a.switches)&&Array.isArray(a.dead))S={...S,...a}}catch(e){}const maxHealth=()=>S.votive?6:5;let p={x:52,y:136,dx:1,dy:0,hp:Number.isFinite(S.hp)?clamp(S.hp,1,maxHealth()):maxHealth(),inv:0,slash:0,cd:0,roll:0,rollCd:0,rx:1,ry:0},enemies=[],particles=[],msg='',msgTime=0,clock=0,dead=false;const objects=[[{x:123,y:110,type:'npc'},{x:150,y:184,type:'fire'}],[{x:180,y:64,type:'chest'},{x:145,y:42,type:'marker'},{x:330,y:136,type:'gate'}],[{x:112,y:48,type:'switch',i:0},{x:112,y:208,type:'switch',i:1},{x:66,y:136,type:'fire'},{x:347,y:136,type:'altar'}],[{x:176,y:64,type:'votive'},{x:106,y:122,type:'bell',i:1},{x:246,y:122,type:'bell',i:0}]];const spawn=[[ ],[[96,107,'wolf'],[172,166,'wolf'],[268,107,'wolf']],[[84,76,'shade'],[144,175,'shade'],[310,136,'boss']],[]];function save(){try{localStorage.setItem('hollow-kingdom-v1',JSON.stringify({...S,hp:p.hp}))}catch(e){}}function say(t,n=3.6){msg=t;msgTime=n}function load(room,side='left'){S.room=room;noteIndex=0;nextNote=clock+.3;p.x=side==='right'?356:room===0?52:28;p.y=136;if(room===3||side==='north'){p.x=176;p.y=room===3?228:26}p.inv=.6;p.slash=0;p.roll=0;p.rollCd=0;p.cd=0;enemies=spawn[room].map(([x,y,type],i)=>({x,y,type,id:room+'-'+i,hp:type==='boss'?10:type==='shade'?3:2,max:type==='boss'?10:type==='shade'?3:2,hit:0,cd:.4+i*.1,phase:i,mode:'idle',timer:0,ax:0,ay:0,attackCount:0})).filter(e=>!S.dead.includes(e.id));save();say(room===0?'Speak to the keeper.':room===1?'Find the iron key in the woods.':room===2?'Light both braziers to open the ward.':'A bell tolls beneath the stone.',3)}load(S.room);if(S.won)say('The Last Ember is yours.',5);
+function tile(x,y){if(x<0||x>=W||y<0||y>=H)return 'w';return maps[S.room][Math.floor(y/T)][Math.floor(x/T)]}function solid(x,y){const t=tile(x,y);return 'thrw'.includes(t)||(t==='D'&&!S.switches.every(Boolean))}function move(o,dx,dy,r=5){let can=(x,y)=>!solid(x-r,y-r)&&!solid(x+r,y-r)&&!solid(x-r,y+r)&&!solid(x+r,y+r);if(can(o.x+dx,o.y))o.x+=dx;if(can(o.x,o.y+dy))o.y+=dy}function nearest(){return objects[S.room].filter(o=>o.type!=='chest'||!S.chest).sort((a,b)=>dist(a,p)-dist(b,p))[0]}function interact(){let o=nearest();if(!o||dist(o,p)>30){say('Move closer to an object.',1.4);return}switch(o.type){case'npc':S.metKeeper=true;save();say('Keeper: The Warden stole our last ember. Follow the east road. Roll past his swing, then strike.',7);break;case'marker':say('The carving reads: Follow the broken road north. Leave your grief at the chapel.',6);break;case'bell':
+  tone(o.i===0?440:220,.64,'sine');
+  if(S.chapelBells===2){say('The bells still hum in harmony.');break}
+  if(o.i===0){S.chapelBells=1;say('The small bell rings. A light wakes across the chapel.')}
+  else if(S.chapelBells===1){S.chapelBells=2;say('The bells answer. A flame rises at the altar.');burst(176,56,'#ffd28a',18)}
+  else {say('The great bell fades without an answer.');break}
+  save();break;
+case'votive':if(S.votive){say('An ember still burns for the missing.',4);break}if(S.chapelBells!==2){say('The altar reads: Let the small bell call. Let the great bell answer.',6);break}S.votive=true;p.hp=maxHealth();save();burst(o.x,o.y,'#f5c875',20);tone(520,.35);say('Votive recovered. Your maximum health increased.',5);break;case'fire':p.hp=maxHealth();p.rollCd=0;save();say('You rest. Health restored.');tone(400,.2);break;case'chest':S.chest=S.hasKey=true;save();say('Iron key acquired! The crypt lies east.');tone(600,.22);break;case'gate':say(S.hasKey?'The iron key opens the crypt. Walk east.':'The iron key is hidden north of the path.');break;case'switch':S.switches[o.i]=true;save();say(S.switches.every(Boolean)?'The ward opens. Face the Warden!':'Brazier lit. Find the other.');tone(330,.2);break;case'altar':if(S.won)say('The Last Ember burns again. Chapter complete!',5);else say('The Warden still holds the Ember.');break}}
 function burst(x,y,c,n=9){for(let i=0;i<n;i++){let a=i*2.399+clock;particles.push({x,y,vx:Math.cos(a)*34,vy:Math.sin(a)*34,life:.35+(.03*i),c})}}function hit(e){e.hp--;e.hit=.24;if(e.type!=='boss'&&e.mode==='windup'){e.mode='recover';e.timer=.32;}if(e.type==='boss'&&e.hp===5){say('The Warden enrages. Watch the ground!',3);burst(e.x,e.y,'#ef9255',15);}burst(e.x,e.y,'#d9956c');tone(e.type==='boss'?100:160,.09,'sawtooth');if(e.type!=='boss')move(e,p.dx*8,p.dy*8,6);if(e.hp<=0){S.dead.push(e.id);if(e.type==='boss'){S.won=true;say('WARDEN FALLEN · The Last Ember is yours!',7);tone(550,.45);burst(e.x,e.y,'#f5c875',24)}save()}}function clearStrike(e){
   const steps=Math.ceil(dist(p,e)/4);
   for(let i=1;i<steps;i++){
@@ -81,12 +88,12 @@ const update=function tick(dt){
   }else if(e.mode==='recover'){e.timer-=dt;if(e.timer<=0){e.mode='chase';e.cd=boss?.15:.25}}
  }
  for(const a of particles){a.x+=a.vx*dt;a.y+=a.vy*dt;a.life-=dt}particles=particles.filter(a=>a.life>0);
- const o=document.getElementById('objective');if(o){let t=S.won?'The Ember is yours.':S.room===0?(S.metKeeper?'East to the woods.':'Speak to the keeper.'):S.room===3?(S.votive?'Return south.':'Visit the votive altar.'):S.room===1?(S.hasKey?'Find the crypt east.':'Find the iron key.'):(S.switches.every(Boolean)?'Dodge and counter!':'Light both braziers.');if(o.textContent!==t)o.textContent=t;}
+ const o=document.getElementById('objective');if(o){let t=S.won?'The Ember is yours.':S.room===0?(S.metKeeper?'East to the woods.':'Speak to the keeper.'):S.room===3?(S.votive?'Return south.':S.chapelBells===2?'Claim the votive.':'Read the altar.'):S.room===1?(S.hasKey?'Find the crypt east.':'Find the iron key.'):(S.switches.every(Boolean)?'Dodge and counter!':'Light both braziers.');if(o.textContent!==t)o.textContent=t;}
 };
 const render=(function artwork(){
   const scale=2;
   C.width=W*scale;C.height=H*scale;g.setTransform(scale,0,0,scale,0,0);g.imageSmoothingEnabled=true;
-  let ctx=g, cachedRoom=-1,cachedDoor=false, backdrop=null, lastPose=0, stride=0, oldX=p.x,oldY=p.y,oldRoom=S.room;
+  let ctx=g, cachedRoom=-1,cachedDoor=false, backdrop=null, stride=0, oldX=p.x,oldY=p.y,oldRoom=S.room;const enemyPoses=new WeakMap();
   const R=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
   const E=(x,y,rx,ry,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill()};
   const P=(c,pts,stroke=null,lw=.7)=>{ctx.beginPath();ctx.moveTo(...pts[0]);for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);ctx.closePath();ctx.fillStyle=c;ctx.fill();if(stroke){ctx.lineWidth=lw;ctx.strokeStyle=stroke;ctx.stroke()}};
@@ -196,9 +203,19 @@ const render=(function artwork(){
       P('#606c60',[[x-5,y+5],[x-5,y-8],[x,y-14],[x+6,y-9],[x+6,y+5]],'#303b34');
       L('#c1ad78',1,[x-3,y-5],[x,y-8],[x+3,y-5]);R(x-.5,y-7,1,8,'#c1ad78');
     }
+    if(type==='bell'){
+      const size=o.i===0?1:1.36;
+      ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+      R(-9,-18,18,3,'#918070');R(-9,-16,3,21,'#5a5046');R(6,-16,3,21,'#5a5046');
+      R(-11,5,22,3,'#3a4244');
+      P('#ac8c54',[[-2,-14],[2,-14],[3,-10],[5,-4],[7,-2],[-7,-2],[-5,-4],[-3,-10]],'#3c372c');
+      L('#e5c682',1,[-2,-11],[-3,-5],[-5,-3]);E(0,0,1.5,1.4,'#d3a76b');
+      if(S.chapelBells>o.i)glow(0,-6,22,'#e3b667',.31);
+      ctx.restore();
+    }
     if(type==='votive'){
       R(x-15,y+2,30,6,'#42484a');R(x-12,y-4,24,7,'#8e8270');
-      R(x-8,y-9,16,6,'#675b52');flame(x,y-8,!S.votive);
+      R(x-8,y-9,16,6,'#675b52');flame(x,y-8,S.chapelBells===2&&!S.votive);
       for(const side of [-1,1]){const xx=x+side*19;R(xx,y-2,2,7,'#cab88c');R(xx,y-4,1,2,'#ffe5a5');}
     }
     if(type==='altar'){P('#575b59',[[x-12,y-3],[x+12,y-3],[x+9,y+8],[x-9,y+8]],'#252f30');P('#939180',[[x-12,y-3],[x-8,y-8],[x+8,y-8],[x+12,y-3]]);R(x-2,y-7,4,5,'#bb9861');if(S.won)flame(x,y-11)}
@@ -223,8 +240,8 @@ const render=(function artwork(){
     else{L('#927d57',2,[side*6,0],[side*8,9]);P('#9b9e8f',[[side*7,2],[side*11,0],[side*13,4],[side*10,7]])}
     ctx.restore();
   }
-  function wolf(e){
-    let {x,y}=e,dir=p.x<e.x?-1:1,phase=clock*13+e.phase*2;
+  function wolf(e,phase,facingX){
+    let {x,y}=e,dir=facingX<0?-1:1;
     E(x,y+5,10,3,'#14211eaa');ctx.save();ctx.translate(x,y);ctx.scale(dir,1);
     let f=Math.sin(phase),f2=Math.cos(phase);
     for(let k of [-1,1]){L('#3a403b',2.5,[k*5,1],[k*5+f*k*2,6]);L('#727365',1.4,[k*5+2,2],[k*5+2-f2*k*2,5])}
@@ -238,7 +255,6 @@ const render=(function artwork(){
     ctx=g;g.clearRect(0,0,W,H);
     if(!backdrop||cachedRoom!==S.room||cachedDoor!==S.switches.every(Boolean))makeBackdrop();
     g.drawImage(backdrop,0,0,W,H);
-    const dt=Math.max(0,Math.min(.05,clock-lastPose));lastPose=clock;
     if(oldRoom!==S.room){oldX=p.x;oldY=p.y;oldRoom=S.room}
     let moved=Math.hypot(p.x-oldX,p.y-oldY);stride+=moved*.29;oldX=p.x;oldY=p.y;
     for(const o of objects[S.room])obj(o);
@@ -251,7 +267,25 @@ const render=(function artwork(){
         if(p.roll>0){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(p.ry,p.rx)+Math.PI/2);E(0,1,5,8,'#55464c');E(0,-3,4,4,'#a9b5aa');L('#c5c1a7',1,[-3,2],[3,2]);ctx.restore()}else warrior(p.x,p.y,p.dx,p.dy,stride,true,0,false,moved>.025);
         if(p.slash>0){let progress=1-p.slash/.21,angle=Math.atan2(p.dy,p.dx),a=angle-1.45+progress*2.9;ctx.save();ctx.globalAlpha=Math.sin(progress*Math.PI)*.8+.2;ctx.lineCap='round';for(let k=0;k<3;k++){ctx.beginPath();ctx.arc(p.x,p.y,22+k,a-.8,a+.1);ctx.strokeStyle=['#c3d5c6','#e6eed7','#a1c0ad'][k];ctx.lineWidth=1.5;ctx.stroke()}L('#d7e3cf',2,[p.x+Math.cos(a)*5,p.y+Math.sin(a)*5],[p.x+Math.cos(a)*24,p.y+Math.sin(a)*24]);ctx.restore()}
         ctx.restore();
-      }else{if(e.type==='wolf')wolf(e);else warrior(e.x,e.y,p.x-e.x,p.y-e.y,clock*8+e.phase,false,e.hit,e.type==='boss',dist(e,p)<115);if(e.hit>0||e.type==='boss')healthbar(e)}
+      }else{
+        const old=enemyPoses.get(e);
+        const traveled=old?Math.hypot(e.x-old.x,e.y-old.y):0;
+        const steps=(old?.steps||0)+traveled*.3;
+        enemyPoses.set(e,{x:e.x,y:e.y,steps});
+        const attacking=e.mode==='windup'||e.mode==='strike';
+        const facingX=attacking?e.ax:p.x-e.x,facingY=attacking?e.ay:p.y-e.y;
+        if(e.type==='wolf')wolf(e,steps,facingX);
+        else warrior(e.x,e.y,facingX,facingY,steps,false,e.hit,e.type==='boss',traveled>.025);
+        if(e.mode==='strike'){
+          const angle=Math.atan2(e.ay,e.ax);
+          const reach=e.heavy?47:e.type==='boss'?29:e.type==='wolf'?17:21;
+          ctx.save();ctx.globalAlpha=Math.min(.85,e.timer*5);ctx.strokeStyle=e.heavy?'#f9b65e':'#ffc493';
+          ctx.lineWidth=e.heavy?2.6:1.6;ctx.beginPath();
+          ctx.arc(e.x,e.y,reach,e.heavy?0:angle-.88,e.heavy?Math.PI*2:angle+.88);
+          ctx.stroke();ctx.restore();
+        }
+        if(e.hit>0||e.type==='boss')healthbar(e);
+      }
     }
     for(const a of particles){ctx.save();ctx.globalAlpha=Math.min(1,a.life*3);E(a.x,a.y,1.2,1.2,a.c);ctx.restore()}
     if(S.room<2){ctx.save();for(let i=0;i<5;i++){let x=(clock*(4+i)+i*99)%520-70,y=32+i*44;ctx.globalAlpha=.045;E(x,y,95,9,'#c2d6bd')}ctx.restore()}

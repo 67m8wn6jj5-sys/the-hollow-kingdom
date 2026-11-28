@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,votive:S.votive,bells:S.chapelBells,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
@@ -68,6 +68,12 @@ try{
   await walk(176,0,1);
   assert.equal((await state()).room,3,'The north road should lead to the chapel');
   await walk(176,72,3);await press('e');
+  assert.equal((await state()).votive,false,'The altar should start sealed');
+  await walk(176,122,3);await walk(106,122,3);await press('e');
+  assert.equal((await state()).bells,0,'Ringing the great bell first should leave the altar sealed');
+  await walk(246,122,3);await press('e');assert.equal((await state()).bells,1);
+  await walk(106,122,3);await press('e');assert.equal((await state()).bells,2);
+  await walk(176,122,3);await walk(176,72,3);await press('e');
   assert.equal((await state()).votive,true,'The votive should grant a permanent heart');
   assert.equal((await state()).p.hp,6);
   await snap('chapel');

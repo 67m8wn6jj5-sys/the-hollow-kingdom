@@ -101,6 +101,23 @@ for (const [name, engine, mobile] of [
         assert.ok(b && b.x>=0 && b.y>=0 && b.x+b.width<=852 && b.y+b.height<=393,'Landscape control clipped: '+k);
       }
     }
+    const legacy = await browser.newContext();
+    try {
+      await legacy.addInitScript(() => localStorage.setItem('hollow-kingdom-v1', JSON.stringify({
+        room:2,hp:3,hasKey:true,chest:true,switches:[true,false],won:false,dead:['1-0']
+      })));
+      const returning = await legacy.newPage();
+      await returning.goto(base + '/index.html#test');
+      const saved = await returning.evaluate(() => {
+        const {S,p}=window.__hollow.state;
+        return {room:S.room,hp:p.hp,key:S.hasKey,chest:S.chest,switches:S.switches,
+          dead:S.dead,votive:S.votive,bells:S.chapelBells};
+      });
+      assert.deepEqual(saved,{room:2,hp:3,key:true,chest:true,switches:[true,false],
+        dead:['1-0'],votive:false,bells:0});
+    } finally {
+      await legacy.close();
+    }
     assert.deepEqual(problems,[],'Browser runtime errors');
     console.log(name+': PASS');
   } catch(error) {

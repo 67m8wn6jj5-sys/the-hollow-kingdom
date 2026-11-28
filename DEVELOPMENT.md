@@ -10,3 +10,9 @@
 Release validation requires fresh and returning save playthroughs, final arena feedback review, and touchscreen testing in portrait and landscape. Physical iPhone testing is still pending.
 
 The Chromium input-only playthrough went from Ashwick to the chapter victory with the chapel detour and verified the sixth heart after reloading. The shared Chrome session also verified movement, roll, and the keeper interaction visually.
+
+## Bell puzzle and combat feedback
+
+- The chapel altar gives a clue to ring the small bell before the great bell. Each bell has a distinct silhouette and pitch, and the altar ignites when the sequence is correct.
+- Enemy gait follows movement, facing locks during attack wind-ups, and the impact arc shows the reach of the active strike.
+- The input-only regression checks that the altar stays sealed when the great bell is rung first and that the reward persists after the correct sequence and a reload.
