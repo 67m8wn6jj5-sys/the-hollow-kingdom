@@ -1,0 +1,46 @@
+# Development notes
+
+## Drowned Chapel and opening pass
+
+- The opening objective stays on the keeper until the player speaks to him. The keeper introduces the Ember and gives a dodge-and-counter hint. Dialogue wraps at the canvas edge.
+- The broken road above the Weeping Wood leads to the Drowned Chapel. Its votive restores health and permanently grants one heart. The chapel, masonry, water, altar and bell phrases are original procedural assets.
+- Strike checks stop at solid tiles. The directional buttons use text glyphs, and touch layouts account for portrait target height and landscape safe areas.
+- Saves retain the original storage key and room indices. Existing saves start with the original five-heart maximum, and the chapel upgrade persists across reloads and refuge retries.
+
+Release validation requires fresh and returning save playthroughs, final arena feedback review, and touchscreen testing in portrait and landscape. Physical iPhone testing is still pending.
+
+The Chromium input-only playthrough went from Ashwick to the chapter victory with the chapel detour and verified the sixth heart after reloading. The shared Chrome session also verified movement, roll, and the keeper interaction visually.
+
+## Bell puzzle and combat feedback
+
+- The chapel altar gives a clue to ring the small bell before the great bell. Each bell has a distinct silhouette and pitch, and the altar ignites when the sequence is correct.
+- Enemy gait follows movement, facing locks during attack wind-ups, and the impact arc shows the reach of the active strike.
+- The input-only regression checks that the altar stays sealed when the great bell is rung first and that the reward persists after the correct sequence and a reload.
+
+## Touch controls
+
+The D-pad captures one thumb and tracks slides into adjacent directions, including diagonals. Movement and action pointers are held independently, and focus loss clears their state. The playthrough and browser checks passed in Chromium. Two simultaneous browser touch points sustained movement during a strike in both a 393 × 852 portrait viewport and an 852 × 393 landscape viewport.
+
+## Pursuit and crypt presentation
+
+Wolves and shades can follow the walkable tiles around obstructions. Enemy wind-ups require a clear line to the hero, and the chapter boss has a named arena health bar. The crypt's original floor insignia, banners and candles mark the arena entrance. Local Chromium checks confirmed a wolf routes around a boulder and the chapter remains beatable through normal input after the pursuit change.
+
+## Ashen Forge
+
+The crypt's north passage leads to a working refuge and a guarded forge. Defeating the smith and his shades unlocks Ashsteel, a permanent equipment upgrade that extends sword reach without changing damage. The forge has its own score phrase, ember effects, hammer-wielding guard, and return path. The input-only route now checks the forge trial and saves the weapon across a reload before the Warden encounter.
+
+The WebKit pointer-capture correction passed the Chromium and mobile WebKit workflow on the preceding revision. A dedicated Chromium check also sustained movement while striking with a second touch point in portrait and landscape. Those checks use browser emulation.
+
+The landscape screenshot review revealed the footer was partly offscreen. The mobile layout now reserves room for the entire footer, and browser QA checks both its controls and the combat controls. The initial canvas frame is drawn synchronously so startup visibility does not depend on when WebKit schedules its first animation frame.
+
+The crypt screenshot also showed a shade spawning inside a stone tile. Its spawn moved into the adjacent aisle while keeping its existing save ID. Chromium playthroughs verify that it can participate in the crypt encounter.
+
+## The Last Ember returns to Ashwick
+
+Defeating the Bell Warden exposes the Ember at the altar. The player carries it back to the keeper, where the village windows light up and the chapter ends. The carried Ember and completion are saved independently of the existing Warden victory flag, so players with older victory saves can still claim the Ember and finish the return. The browser playthrough now covers both events and reloads during and after the return.
+
+Reloads now restore the entrance the player used to enter the current room. Existing saves without an entrance keep their original spawn behavior. The chapter playthrough verifies that leaving the crypt and reloading in the woods resumes at the east entrance before the player crosses back to Ashwick.
+
+## Chapter I v0.4 release verification
+
+The complete chapter was played through with browser touch events in a 393 × 852 mobile Chromium viewport. The route covered the chapel puzzle, forge trial, simultaneous move and strike input, Warden dodges, and the saved return to Ashwick. Desktop Chromium and iPhone-sized WebKit also passed the draft workflow. Touchscreen results use browser emulation. Physical iPhone timing and performance were not measured.
