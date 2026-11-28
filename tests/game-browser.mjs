@@ -82,6 +82,18 @@ for (const [name, engine, mobile] of [
     await page.waitForFunction(()=>window.__hollow.state.S.room===1,{},{timeout:10000});
     await page.keyboard.up('ArrowRight');
     await snapshot('02-forest');
+    // A boulder between the wolf and the hero forces a route around a corner.
+    await page.evaluate(()=>{
+      const {p,enemies}=window.__hollow.state;
+      Object.assign(p,{x:253,y:177,inv:8});
+      Object.assign(enemies[0],{x:193,y:177});
+      for(const enemy of enemies.slice(1))enemy.hp=0;
+    });
+    await page.waitForFunction(()=>{
+      const wolf=window.__hollow.state.enemies[0];
+      return wolf.x>225 && Math.abs(wolf.y-177)>16;
+    },null,{timeout:6500});
+    await page.evaluate(()=>window.__hollow.load(1));
     // Controlled positions isolate the interaction/combat logic from pathfinding.
     await page.evaluate(()=>{let p=window.__hollow.state.p;p.x=180;p.y=64;});
     if(mobile) await page.locator('[data-key=interact]').tap();

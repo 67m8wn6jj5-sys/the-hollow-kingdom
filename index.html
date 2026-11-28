@@ -56,6 +56,40 @@ function burst(x,y,c,n=9){for(let i=0;i<n;i++){let a=i*2.399+clock;particles.pus
   }
   return true;
 }
+const huntSteps=[[-1,0],[1,0],[0,-1],[0,1]];
+const huntDistance=new Int16Array(cols*rows);
+let huntKey='';
+function huntTarget(e){
+  const goalX=Math.floor(p.x/T),goalY=Math.floor(p.y/T);
+  const key=[S.room,goalX,goalY,S.switches.every(Boolean)].join(':');
+  if(key!==huntKey){
+    huntKey=key;
+    huntDistance.fill(-1);
+    const goal=goalY*cols+goalX;
+    const queue=[goal];huntDistance[goal]=0;
+    for(let head=0;head<queue.length;head++){
+      const current=queue[head],x=current%cols,y=Math.floor(current/cols);
+      for(const [dx,dy] of huntSteps){
+        const nx=x+dx,ny=y+dy,next=ny*cols+nx;
+        if(nx<0||nx>=cols||ny<0||ny>=rows||huntDistance[next]>=0||solid(nx*T+8,ny*T+8))continue;
+        huntDistance[next]=huntDistance[current]+1;
+        queue.push(next);
+      }
+    }
+  }
+  const x=Math.floor(e.x/T),y=Math.floor(e.y/T);
+  let best=huntDistance[y*cols+x],target=null;
+  if(best<=0)return target;
+  for(const [dx,dy] of huntSteps){
+    const nx=x+dx,ny=y+dy;
+    if(nx<0||nx>=cols||ny<0||ny>=rows)continue;
+    const cost=huntDistance[ny*cols+nx];
+    if(cost>=0&&cost<best){
+      best=cost;target={x:nx*T+8,y:ny*T+8};
+    }
+  }
+  return target;
+}
 function slash(){if(p.cd>0||p.roll>0)return;p.slash=.21;p.cd=.43;tone(130,.09,'sawtooth');for(const e of enemies){let a=e.x-p.x,b=e.y-p.y,l=Math.hypot(a,b);if(e.hp>0&&(e.type!=='boss'||S.switches.every(Boolean))&&l<(e.type==='boss'?39:32)&&clearStrike(e)&&(l<13||(a*p.dx+b*p.dy)/l>-.1))hit(e)}}function hurt(e){if(p.inv>0||p.roll>0||dead||S.won)return;p.hp--;p.inv=1.05;burst(p.x,p.y,'#b84948');tone(80,.18,'square');let l=dist(p,e)||1;move(p,(p.x-e.x)/l*14,(p.y-e.y)/l*14);if(p.hp<=0){dead=true;say('You fell. USE to return to the last refuge.',999)}else save()}
 const update=function tick(dt){
  clock+=dt;msgTime-=dt;music();
@@ -76,8 +110,16 @@ const update=function tick(dt){
   let rage=boss&&e.hp<=5,range=boss?48:wolf?30:32;
   if(e.mode==='idle'||e.mode==='chase'){
     e.mode='chase';
-    if(l<range&&e.cd<=0){e.mode='windup';e.timer=boss?(rage?.44:.65):wolf?.30:.46;e.ax=(p.x-e.x)/(l||1);e.ay=(p.y-e.y)/(l||1);e.attackCount++;e.heavy=boss&&e.attackCount%3===0;tone(boss?75:115,.09)}
-    else if(l>range*.62){let speed=boss?(rage?43:32):wolf?48:31;move(e,(p.x-e.x)/(l||1)*speed*dt,(p.y-e.y)/(l||1)*speed*dt,boss?9:5)}
+    const sight=(!boss||l<range)?clearStrike(e):true;
+    if(l<range&&e.cd<=0&&sight){e.mode='windup';e.timer=boss?(rage?.44:.65):wolf?.30:.46;e.ax=(p.x-e.x)/(l||1);e.ay=(p.y-e.y)/(l||1);e.attackCount++;e.heavy=boss&&e.attackCount%3===0;tone(boss?75:115,.09)}
+    else if(l>range*.62||!sight){
+      const target=sight||boss?p:huntTarget(e);
+      if(target){
+        const dx=target.x-e.x,dy=target.y-e.y,step=Math.hypot(dx,dy)||1;
+        const speed=boss?(rage?43:32):wolf?48:31;
+        move(e,dx/step*speed*dt,dy/step*speed*dt,boss?9:5);
+      }
+    }
   }else if(e.mode==='windup'){
     e.timer-=dt;if(e.timer<=0){e.mode='strike';e.timer=boss?.23:.18;e.didHit=false;if(e.heavy){burst(e.x,e.y,'#d8a35b',20);tone(70,.3,'sawtooth')}}
   }else if(e.mode==='strike'){
@@ -166,6 +208,26 @@ const render=(function artwork(){
     }
     if(S.room===0){house(48,48,64,64,2);house(208,48,80,64,3);house(48,176,64,48,4)}
     if(dungeon){for(const [x,y] of [[20,32],[20,224],[364,32],[364,224],[203,32],[203,224]]){R(x-4,y-7,8,14,'#555d5b');R(x-6,y-8,12,3,'#85877c');R(x-6,y+6,12,3,'#293638')}}
+    if(S.room===2){
+      const cx=287,cy=132;
+      E(cx,cy,59,39,'#34383d');
+      ctx.save();ctx.strokeStyle='#7d7360';ctx.lineWidth=1.3;
+      for(const [rx,ry] of [[58,38],[53,34]]){
+        ctx.beginPath();ctx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);ctx.stroke();
+      }
+      ctx.restore();
+      P('#696151',[[cx-6,cy-21],[cx+6,cy-21],[cx+11,cy-3],[cx+22,cy+6],[cx-22,cy+6],[cx-11,cy-3]]);
+      R(cx-17,cy+7,34,2,'#988365');E(cx,cy+13,4,3,'#887655');
+      L('#353a3e',1.7,[cx-23,cy-27],[cx-9,cy-14],[cx-7,cy-3],[cx+5,cy+3],[cx+11,cy+17],[cx+18,cy+21]);
+      for(const x of [220,271,322,356]){
+        R(x-6,23,12,18,'#252c31');
+        P('#533844',[[x-4,24],[x+4,24],[x+4,37],[x,40],[x-4,37]]);
+        R(x-5,23,10,1,'#b29b6f');R(x,26,1,8,'#aa785b');
+      }
+      for(const y of [62,199]){
+        for(const x of [219,350]){R(x-5,y-3,10,5,'#534b44');R(x-4,y-4,8,1,'#8b7d67');}
+      }
+    }
     if(S.room===3){
       for(let y=32;y<224;y+=16){
         R(157,y,38,13,'#32383d');R(160,y+1,32,1,'#7d7360');
@@ -258,6 +320,12 @@ const render=(function artwork(){
     if(oldRoom!==S.room){oldX=p.x;oldY=p.y;oldRoom=S.room}
     let moved=Math.hypot(p.x-oldX,p.y-oldY);stride+=moved*.29;oldX=p.x;oldY=p.y;
     for(const o of objects[S.room])obj(o);
+    if(S.room===2)for(const y of [62,199]){
+      for(const x of [219,350]){
+        glow(x,y-4,21,'#d8974f',.24+Math.sin(clock*6+x)*.025);
+        R(x-1,y-6,2,4,'#b4a17a');E(x,y-7,1,1.4,'#ffcd78');
+      }
+    }
     let actors=[...enemies.filter(e=>e.hp>0),p].sort((a,b)=>a.y-b.y);
     for(let e of actors){
       if(e!==p&&e.mode==='windup'){ctx.save();ctx.globalAlpha=.5+.2*Math.sin(clock*19);ctx.strokeStyle='#f2b66b';ctx.lineWidth=1.5;ctx.beginPath();if(e.heavy){ctx.arc(e.x,e.y,47,0,Math.PI*2)}else{let ang=Math.atan2(e.ay,e.ax),rad=e.type==='boss'?40:29;ctx.moveTo(e.x,e.y);ctx.arc(e.x,e.y,rad,ang-.65,ang+.65);ctx.closePath()}ctx.stroke();ctx.restore();}
@@ -284,7 +352,7 @@ const render=(function artwork(){
           ctx.arc(e.x,e.y,reach,e.heavy?0:angle-.88,e.heavy?Math.PI*2:angle+.88);
           ctx.stroke();ctx.restore();
         }
-        if(e.hit>0||e.type==='boss')healthbar(e);
+        if(e.hit>0&&e.type!=='boss')healthbar(e);
       }
     }
     for(const a of particles){ctx.save();ctx.globalAlpha=Math.min(1,a.life*3);E(a.x,a.y,1.2,1.2,a.c);ctx.restore()}
@@ -314,6 +382,11 @@ const render=(function artwork(){
       lines.forEach((line,i)=>txt(line,11,top+12+i*12,'#f0e0bd',10));
     }
     if(dead){R(0,71,W,104,'#12191eea');txt('YOU HAVE FALLEN',116,110,'#e5ad9c',15);txt('Press USE to return',119,135,'#e0d3b1',10)}
+    const warden=S.room===2&&p.x>198&&enemies.find(e=>e.type==='boss'&&e.hp>0);
+    if(warden){
+      R(110,23,164,22,'#151c22e8');txt('THE BELL WARDEN',146,32,'#e8c899',9);
+      R(120,36,144,4,'#4f393c');R(120,36,144*warden.hp/warden.max,4,warden.hp<=5?'#db7c51':'#b85b55');
+    }
     if(S.won){R(85,23,214,17,'#322c24ee');txt('CHAPTER COMPLETE · LAST EMBER',96,34,'#f6d391',10)}
   }
   return render;

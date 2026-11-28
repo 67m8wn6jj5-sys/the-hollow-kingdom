@@ -20,3 +20,7 @@ The Chromium input-only playthrough went from Ashwick to the chapter victory wit
 ## Touch controls
 
 The D-pad captures one thumb and tracks slides into adjacent directions, including diagonals. Movement and action pointers are held independently, and focus loss clears their state. The playthrough and browser checks passed in Chromium. Two simultaneous browser touch points sustained movement during a strike in both a 393 × 852 portrait viewport and an 852 × 393 landscape viewport.
+
+## Pursuit and crypt presentation
+
+Wolves and shades can follow the walkable tiles around obstructions. Enemy wind-ups require a clear line to the hero, and the chapter boss has a named arena health bar. The crypt's original floor insignia, banners and candles mark the arena entrance. Local Chromium checks confirmed a wolf routes around a boulder and the chapter remains beatable through normal input after the pursuit change.
