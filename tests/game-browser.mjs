@@ -45,7 +45,7 @@ for (const [name, engine, mobile] of [
     }));
     await snapshot('01-village');
     if(mobile) {
-      for(const key of ['up','down','left','right','attack','interact']){
+      for(const key of ['up','down','left','right','attack','interact','roll']){
         const box=await page.locator('[data-key='+key+']').boundingBox();
         assert.ok(box && box.width>=32 && box.height>=30 && box.x>=0 && box.y>=0 &&
           box.x+box.width<=393 && box.y+box.height<=852, 'Touch button outside viewport: '+key);
@@ -55,6 +55,22 @@ for (const [name, engine, mobile] of [
       // The sword cooldown persists long enough to verify the input event reached the engine.
       await page.waitForFunction(()=>window.__hollow.state.p.cd>0, null, {timeout:1000});
     }
+    const pad=await page.locator('.dpad').boundingBox();
+    assert.ok(pad);
+    const beforeSlide=await state();
+    const startX=pad.x+pad.width*.83, startY=pad.y+pad.height*.5;
+    await page.mouse.move(startX,startY);
+    await page.mouse.down();
+    await page.mouse.move(startX,pad.y+pad.height*.17);
+    await page.waitForTimeout(140);
+    await page.mouse.up();
+    const afterSlide=await state();
+    assert.ok(afterSlide.x>beforeSlide.x+4 && afterSlide.y<beforeSlide.y-4,
+      'Sliding from right to the upper corner should move diagonally');
+    await page.waitForTimeout(80);
+    const afterRelease=await state();
+    assert.ok(Math.abs(afterRelease.x-afterSlide.x)<2 && Math.abs(afterRelease.y-afterSlide.y)<2,
+      'Movement should stop when the pointer is released');
     const x0=(await state()).x;
     const right=page.locator('[data-key=right]');
     await right.hover();

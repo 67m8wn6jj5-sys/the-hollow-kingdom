@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="theme-color" content="#121619"><title>The Hollow Kingdom</title><style>
-*{box-sizing:border-box}html,body{margin:0;background:#101416;color:#d9d2b9;font-family:Georgia,serif;overscroll-behavior:none}body{min-height:100dvh;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}main{width:min(100%,760px);padding:10px 10px max(10px,env(safe-area-inset-bottom));text-align:center}h1{font-size:clamp(18px,4vw,29px);letter-spacing:.14em;margin:2px 0 5px;font-weight:normal;color:#e3d6ac}small{font:10px system-ui;letter-spacing:.17em;color:#8e9a93}.screen{position:relative;margin:8px auto 0;width:min(100%,576px);border:2px solid #62563b;box-shadow:0 0 0 3px #232a2a,0 8px 30px #0009;background:#080d0d}canvas{display:block;width:100%;aspect-ratio:3/2;image-rendering:auto;touch-action:none}.controls{max-width:576px;display:flex;justify-content:space-between;align-items:center;margin:12px auto 6px;gap:10px;touch-action:none}.dpad{display:grid;grid-template-columns:repeat(3,45px);grid-template-rows:repeat(3,42px);gap:2px}.pad,.act,.minor{touch-action:none;-webkit-tap-highlight-color:transparent;color:#e5dcc0;background:#262e2d;border:1px solid #59615a;border-radius:9px;font:700 19px system-ui;box-shadow:0 3px #0a0d0e;cursor:pointer}.pad:active,.act:active,.held{background:#56645c!important;transform:translateY(2px);box-shadow:none}.actions{display:flex;gap:9px;align-items:center}.act{width:72px;height:66px;border-color:#83714b;background:#3c3528;font:700 11px system-ui;letter-spacing:.08em}.act span{display:block;font-size:23px;line-height:28px}.minor{font:11px system-ui;padding:6px 12px;border-radius:5px}.help{font:11px/1.5 system-ui;color:#8c9892;margin:5px 0}.middle{font:10px/1.4 system-ui;color:#a99c7b}.screen:focus-within{outline:none}@media (orientation:landscape) and (max-height:520px){main{width:100%;display:grid;grid-template-columns:110px minmax(0,1fr) 130px;align-items:center;gap:8px;padding:5px 10px}header{grid-column:1/-1}h1{font-size:17px;margin:0}header small,.help,.middle{display:none}.screen{grid-column:2;grid-row:2;margin:0 auto;width:min(100%,calc((100dvh - 53px)*1.5))}.controls{display:contents}.dpad{grid-column:1;grid-row:2;grid-template-columns:repeat(3,35px);grid-template-rows:repeat(3,40px);margin:auto}.actions{grid-column:3;grid-row:2;flex-direction:column}.act{height:56px;width:68px}.bottom{grid-column:1/-1}.minor{padding:2px 8px}} .controls{gap:8px}.actions{display:grid;grid-template-columns:repeat(2,66px);gap:6px}.act{width:66px;height:48px}.act span{font-size:19px;line-height:21px}.act.dodge{grid-column:1/-1;width:100%;height:38px}.dodge span{display:inline;font-size:15px;margin-right:5px}.middle{max-width:110px;font-size:10px;flex:1}.screen{background:#18211e}.dpad{grid-template-columns:repeat(3,42px)}@media(max-width:410px) and (orientation:portrait){.middle{max-width:74px}.actions{grid-template-columns:repeat(2,59px)}.act{width:59px}.dpad{grid-template-columns:repeat(3,38px)}}@media(orientation:landscape) and (max-height:520px){.actions{grid-template-columns:repeat(2,56px)}.act{width:56px;height:46px}.dodge{height:40px!important}.dpad{grid-template-columns:repeat(3,35px)}}
+*{box-sizing:border-box}html,body{margin:0;background:#101416;color:#d9d2b9;font-family:Georgia,serif;overscroll-behavior:none}body{min-height:100dvh;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}main{width:min(100%,760px);padding:10px 10px max(10px,env(safe-area-inset-bottom));text-align:center}h1{font-size:clamp(18px,4vw,29px);letter-spacing:.14em;margin:2px 0 5px;font-weight:normal;color:#e3d6ac}small{font:10px system-ui;letter-spacing:.17em;color:#8e9a93}.screen{position:relative;margin:8px auto 0;width:min(100%,576px);border:2px solid #62563b;box-shadow:0 0 0 3px #232a2a,0 8px 30px #0009;background:#080d0d}canvas{display:block;width:100%;aspect-ratio:3/2;image-rendering:auto;touch-action:none}.controls{max-width:576px;display:flex;justify-content:space-between;align-items:center;margin:12px auto 6px;gap:10px;touch-action:none}.dpad{display:grid;touch-action:none;grid-template-columns:repeat(3,45px);grid-template-rows:repeat(3,42px);gap:2px}.pad,.act,.minor{touch-action:none;-webkit-tap-highlight-color:transparent;color:#e5dcc0;background:#262e2d;border:1px solid #59615a;border-radius:9px;font:700 19px system-ui;box-shadow:0 3px #0a0d0e;cursor:pointer}.pad:active,.act:active,.held{background:#56645c!important;transform:translateY(2px);box-shadow:none}.actions{display:flex;gap:9px;align-items:center}.act{width:72px;height:66px;border-color:#83714b;background:#3c3528;font:700 11px system-ui;letter-spacing:.08em}.act span{display:block;font-size:23px;line-height:28px}.minor{font:11px system-ui;padding:6px 12px;border-radius:5px}.help{font:11px/1.5 system-ui;color:#8c9892;margin:5px 0}.middle{font:10px/1.4 system-ui;color:#a99c7b}.screen:focus-within{outline:none}@media (orientation:landscape) and (max-height:520px){main{width:100%;display:grid;grid-template-columns:110px minmax(0,1fr) 130px;align-items:center;gap:8px;padding:5px 10px}header{grid-column:1/-1}h1{font-size:17px;margin:0}header small,.help,.middle{display:none}.screen{grid-column:2;grid-row:2;margin:0 auto;width:min(100%,calc((100dvh - 53px)*1.5))}.controls{display:contents}.dpad{grid-column:1;grid-row:2;grid-template-columns:repeat(3,35px);grid-template-rows:repeat(3,40px);margin:auto}.actions{grid-column:3;grid-row:2;flex-direction:column}.act{height:56px;width:68px}.bottom{grid-column:1/-1}.minor{padding:2px 8px}} .controls{gap:8px}.actions{display:grid;grid-template-columns:repeat(2,66px);gap:6px}.act{width:66px;height:48px}.act span{font-size:19px;line-height:21px}.act.dodge{grid-column:1/-1;width:100%;height:38px}.dodge span{display:inline;font-size:15px;margin-right:5px}.middle{max-width:110px;font-size:10px;flex:1}.screen{background:#18211e}.dpad{grid-template-columns:repeat(3,42px)}@media(max-width:410px) and (orientation:portrait){.middle{max-width:74px}.actions{grid-template-columns:repeat(2,59px)}.act{width:59px}.dpad{grid-template-columns:repeat(3,38px)}}@media(orientation:landscape) and (max-height:520px){.actions{grid-template-columns:repeat(2,56px)}.act{width:56px;height:46px}.dodge{height:40px!important}.dpad{grid-template-columns:repeat(3,35px)}}
 @media (pointer:coarse) and (orientation:portrait){
   .dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px)}
   .act.dodge{height:44px}
@@ -60,14 +60,14 @@ function slash(){if(p.cd>0||p.roll>0)return;p.slash=.21;p.cd=.43;tone(130,.09,'s
 const update=function tick(dt){
  clock+=dt;msgTime-=dt;music();
  if(dead){directionPresses.clear();if(useReq){const room=S.room===2?2:0;S.dead=S.dead.filter(id=>!id.startsWith(room+'-'));if(room===2)S.won=false;p.hp=maxHealth();dead=false;load(room);save()}attackReq=useReq=rollReq=false;return}
- const direction=k=>keys.has(k)||directionPresses.has(k);
+ const direction=k=>isHeld(k)||directionPresses.has(k);
  let x=Number(direction('right'))-Number(direction('left')),y=Number(direction('down'))-Number(direction('up')),l=Math.hypot(x,y);
  directionPresses.clear();
  p.inv=Math.max(0,p.inv-dt);p.cd=Math.max(0,p.cd-dt);p.slash=Math.max(0,p.slash-dt);p.rollCd=Math.max(0,p.rollCd-dt);
  if(rollReq&&p.rollCd<=0&&p.roll<=0){p.rx=l?x/l:p.dx;p.ry=l?y/l:p.dy;p.roll=.25;p.rollCd=.85;p.slash=0;p.cd=Math.max(p.cd,.22);tone(180,.1)}
  if(p.roll>0){p.roll=Math.max(0,p.roll-dt);move(p,p.rx*190*dt,p.ry*190*dt);if(Math.floor(clock*35)%2===0)particles.push({x:p.x,y:p.y+5,vx:-p.rx*12,vy:-p.ry*12,life:.18,c:'#c8b38a'})}
  else if(l){p.dx=x/l;p.dy=y/l;let speed=p.slash>0?53:79;move(p,x/l*speed*dt,y/l*speed*dt)}
- if(attackReq||keys.has('attack'))slash();if(useReq)interact();attackReq=useReq=rollReq=false;
+ if(attackReq||isHeld('attack'))slash();if(useReq)interact();attackReq=useReq=rollReq=false;
  if(S.room===1&&p.y<9&&p.x>165&&p.x<187)load(3);
  else if(S.room===3&&p.y>247&&p.x>165&&p.x<187)load(1,'north');
  if(p.y>119&&p.y<153){if(p.x>375&&S.room<2){if(S.room===1&&!S.hasKey){p.x=371;say('The crypt needs an iron key.',1.3)}else load(S.room+1)}else if(p.x<9&&S.room>0&&S.room<3)load(S.room-1,'right')}
@@ -318,6 +318,79 @@ const render=(function artwork(){
   }
   return render;
 })();
-const mapKey={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',' ':'attack',j:'attack',e:'interact',k:'interact',Shift:'roll',l:'roll'};function press(k){if(k==='attack')attackReq=true;if(k==='interact')useReq=true;if(k==='roll')rollReq=true;if(['up','left','right','down'].includes(k))directionPresses.add(k);keys.add(k)}function release(k){keys.delete(k)}window.addEventListener('keydown',e=>{let k=mapKey[e.key]||mapKey[e.key.toLowerCase()];if(k){e.preventDefault();if(!e.repeat)press(k)}});window.addEventListener('keyup',e=>{let k=mapKey[e.key]||mapKey[e.key.toLowerCase()];if(k){e.preventDefault();release(k)}});document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.set(e.pointerId,k);press(k);b.classList.add('held')});let end=e=>{held.delete(e.pointerId);if(![...held.values()].includes(k))release(k);b.classList.remove('held')};b.addEventListener('pointerup',end);b.addEventListener('pointercancel',end);b.addEventListener('lostpointercapture',end)});window.addEventListener('blur',()=>{keys.clear();held.clear();directionPresses.clear();attackReq=useReq=rollReq=false;document.querySelectorAll('.held').forEach(e=>e.classList.remove('held'))});document.getElementById('reset').onclick=()=>{if(!confirm('Start a new adventure and erase saved progress?'))return;S=initial();p.hp=5;dead=false;load(0)};document.getElementById('sound').onclick=e=>{sound=!sound;e.target.textContent='Sound: '+(sound?'on':'off');if(sound)tone(330,.2)};let last=performance.now();function frame(t){let dt=Math.min(.04,(t-last)/1000);last=t;update(dt);render();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+const mapKey={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',' ':'attack',j:'attack',e:'interact',k:'interact',Shift:'roll',l:'roll'};
+const pad=document.querySelector('.dpad');
+const buttons=[...document.querySelectorAll('[data-key]')];
+const directions=['up','left','down','right'];
+function isHeld(action){
+  if(keys.has(action))return true;
+  for(const actions of held.values())if(actions.includes(action))return true;
+  return false;
+}
+function queueAction(action){
+  if(action==='attack')attackReq=true;
+  if(action==='interact')useReq=true;
+  if(action==='roll')rollReq=true;
+  if(directions.includes(action))directionPresses.add(action);
+}
+const pressedKeys=new Map();
+window.addEventListener('keydown',e=>{
+  const action=mapKey[e.key]||mapKey[e.key.toLowerCase()];
+  if(!action)return;
+  e.preventDefault();
+  if(e.repeat)return;
+  pressedKeys.set(e.code||e.key,action);
+  keys.add(action);
+  queueAction(action);
+});
+window.addEventListener('keyup',e=>{
+  const code=e.code||e.key,action=pressedKeys.get(code);
+  if(!action)return;
+  e.preventDefault();
+  pressedKeys.delete(code);
+  if(![...pressedKeys.values()].includes(action))keys.delete(action);
+});
+function showHeldButtons(){
+  for(const button of buttons)button.classList.toggle('held',isHeld(button.dataset.key));
+}
+function padDirections(e){
+  const {left,top,width,height}=pad.getBoundingClientRect();
+  const x=(e.clientX-left)/width,y=(e.clientY-top)/height;
+  if(x<-.35||x>1.35||y<-.35||y>1.35)return [];
+  return [x<.33?'left':x>.67?'right':null,y<.33?'up':y>.67?'down':null].filter(Boolean);
+}
+function holdPointer(e,actions){
+  const previous=held.get(e.pointerId)||[];
+  held.set(e.pointerId,actions);
+  for(const action of actions)if(!previous.includes(action))queueAction(action);
+  showHeldButtons();
+}
+function wireControl(control,getActions,canSlide=false){
+  control.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return;
+    e.preventDefault();
+    control.setPointerCapture(e.pointerId);
+    holdPointer(e,getActions(e));
+  });
+  if(canSlide)control.addEventListener('pointermove',e=>{
+    if(held.has(e.pointerId))holdPointer(e,getActions(e));
+  });
+  for(const event of ['pointerup','pointercancel','lostpointercapture']){
+    control.addEventListener(event,e=>{
+      held.delete(e.pointerId);
+      showHeldButtons();
+    });
+  }
+}
+wireControl(pad,padDirections,true);
+for(const button of buttons.filter(button=>!pad.contains(button))){
+  wireControl(button,()=>[button.dataset.key]);
+}
+window.addEventListener('blur',()=>{
+  keys.clear();pressedKeys.clear();held.clear();directionPresses.clear();
+  attackReq=useReq=rollReq=false;
+  showHeldButtons();
+});
+document.getElementById('reset').onclick=()=>{if(!confirm('Start a new adventure and erase saved progress?'))return;S=initial();p.hp=5;dead=false;load(0)};document.getElementById('sound').onclick=e=>{sound=!sound;e.target.textContent='Sound: '+(sound?'on':'off');if(sound)tone(330,.2)};let last=performance.now();function frame(t){let dt=Math.min(.04,(t-last)/1000);last=t;update(dt);render();requestAnimationFrame(frame)}requestAnimationFrame(frame);
 // Deterministic test hook only when explicitly enabled by URL.
 if(location.hash==='#test')window.__hollow={get state(){return {S,p,enemies,dead}},load,update,interact,slash,move,keys,render};})();</script></body></html>
