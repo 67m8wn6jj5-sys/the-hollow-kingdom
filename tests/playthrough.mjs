@@ -135,6 +135,7 @@ try{
   await walk(-6,136,2);assert.equal((await state()).room,1);
   await page.reload();
   await page.waitForFunction(()=>window.__hollow?.state.S.carryingEmber);
+  assert.ok((await state()).p.x>300,'Returning from the crypt resumes at the east forest entrance');
   await walk(-6,136,1);assert.equal((await state()).room,0);
   await walk(123,136,0);await press('e');
   assert.equal((await state()).rekindled,true);

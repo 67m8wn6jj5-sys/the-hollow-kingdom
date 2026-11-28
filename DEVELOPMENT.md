@@ -38,3 +38,5 @@ The crypt screenshot also showed a shade spawning inside a stone tile. Its spawn
 ## The Last Ember returns to Ashwick
 
 Defeating the Bell Warden exposes the Ember at the altar. The player carries it back to the keeper, where the village windows light up and the chapter ends. The carried Ember and completion are saved independently of the existing Warden victory flag, so players with older victory saves can still claim the Ember and finish the return. The browser playthrough now covers both events and reloads during and after the return.
+
+Reloads now restore the entrance the player used to enter the current room. Existing saves without an entrance keep their original spawn behavior. The chapter playthrough verifies that leaving the crypt and reloading in the woods resumes at the east entrance before the player crosses back to Ashwick.
