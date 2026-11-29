@@ -11,14 +11,41 @@ const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
   return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
+// Optional real Chromium touch input via CDP. Navigation still uses engine
+// state, so this is regression coverage, not a blind human playthrough.
+const touchMode=process.env.PLAYTHROUGH_TOUCH==='1';
+const cdp=touchMode?await page.context().newCDPSession(page):null;
+const keyToAction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Space:'attack',e:'interact',Shift:'roll'};
+let activeTouches=[];
+async function touchControls(next){
+  const actions=[...next].map(k=>keyToAction[k]);
+  const points=await page.evaluate(actions=>{
+    const dirs=actions.filter(a=>['up','down','left','right'].includes(a));
+    const center=a=>{const r=document.querySelector('[data-key="'+a+'"]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};};
+    const out=[];
+    if(dirs.length){
+      const h=dirs.find(a=>a==='left'||a==='right'),v=dirs.find(a=>a==='up'||a==='down');
+      const p=center(h||v);if(h&&v)p.y=center(v).y;
+      out.push({...p,id:1});
+    }
+    for(const [a,id] of [['attack',2],['interact',3],['roll',4]])if(actions.includes(a))out.push({...center(a),id});
+    return out;
+  },actions);
+  // CDP touchEnd ends all contacts; restart only when the contact set changes.
+  const same=activeTouches.length===points.length&&activeTouches.every(p=>points.some(q=>q.id===p.id));
+  if(!same&&activeTouches.length)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  if(points.length)await cdp.send('Input.dispatchTouchEvent',{type:same?'touchMove':'touchStart',touchPoints:points});
+  activeTouches=points;
+}
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
+  if(touchMode){await touchControls(next);held=next;return;}
   for(const k of held)if(!next.has(k))await page.keyboard.up(k);
   for(const k of next)if(!held.has(k))await page.keyboard.down(k);
   held=next;
 };
 const advance=ms=>page.clock.runFor(ms);
-const press=async k=>{await controls([]);await page.keyboard.press(k);await advance(65);};
+const press=async k=>{await controls([]);if(touchMode){await controls([k]);await advance(65);await controls([]);}else{await page.keyboard.press(k);await advance(65);}};
 function dirs(dx,dy,threshold=4){
   return [...(Math.abs(dx)>threshold?[dx>0?'ArrowRight':'ArrowLeft']:[]),...(Math.abs(dy)>threshold?[dy>0?'ArrowDown':'ArrowUp']:[])];
 }
@@ -108,9 +135,9 @@ try{
   await walk(324,136,1);await leaveEast(1);assert.equal((await state()).room,2);
   await walk(66,136,2);await press('e');
   await walk(147,127,2);await press('e');
-  await page.getByRole('button',{name:'Journal'}).click();
+  await page.getByRole('button',{name:'Journal'}).tap();
   await page.getByText('Crypt relief · Crescent in the north lamp, full sun in the south.',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Close',exact:true}).tap();
   await walk(112,136,2);await walk(112,56,2);await press('e');
   await walk(112,136,2);await walk(112,208,2);await press('e');
   assert.deepEqual((await state()).switches,[true,false],'A southern crescent leaves the ward shut');
@@ -129,7 +156,7 @@ try{
       if(safeX<215||safeX>361){safeX=p.x;safeY=p.y+(p.y>128?-36:36);}
       if(safeY<29||safeY>225){safeY=p.y;safeX=p.x+(p.x>287?-36:36);}
       let k=dirs(safeX-p.x,safeY-p.y);
-      if(p.rollCd<.04 && (b.mode==='strike'||b.timer<.20) && d<48){await controls(k);await page.keyboard.press('Shift');rolls++;}
+      if(p.rollCd<.04 && (b.mode==='strike'||b.timer<.20) && d<48){await controls(k);if(touchMode){await controls([...k,'Shift']);await advance(16);await controls(k);}else await page.keyboard.press('Shift');rolls++;}
       else await controls(k);
     }else if(d>34)await controls(dirs(dx,dy));
     else if(p.cd<.08 && p.roll<=0){await controls([...dirs(dx,dy,2),'Space']);attacks++;}
@@ -154,6 +181,6 @@ try{
   await page.reload();
   await page.waitForFunction(()=>window.__hollow?.state.S.rekindled);
   assert.deepEqual(errors,[]);
-  console.log('PLAYTHROUGH PASS',JSON.stringify({ticks,rolls,attacks,state:await state()}));
+  console.log('PLAYTHROUGH PASS',JSON.stringify({touchMode,ticks,rolls,attacks,state:await state()}));
 }catch(e){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-failure.png'});console.error('PLAYTHROUGH FAIL',e);process.exitCode=1;}
 finally{await browser.close();}
