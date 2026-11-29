@@ -1272,6 +1272,50 @@ const render=(function artwork(){
     }
     if(type==='altar'){P('#575b59',[[x-12,y-3],[x+12,y-3],[x+9,y+8],[x-9,y+8]],'#252f30');P('#939180',[[x-12,y-3],[x-8,y-8],[x+8,y-8],[x+12,y-3]]);R(x-2,y-7,4,5,'#bb9861');if(S.won&&!S.carryingEmber&&!S.rekindled)flame(x,y-11)}
   }
+  // Original integer-grid hero sprite: four facing directions, four walk poses,
+  // anticipation and follow-through. Gameplay position and hitboxes are unchanged.
+  function emberHero(x,y,dx,dy,phase,walking,stance){
+    const vertical=Math.abs(dy)>=Math.abs(dx),back=vertical&&dy<0,front=vertical&&!back;
+    const side=vertical?1:dx<0?-1:1;
+    const frame=walking?Math.floor((phase/(Math.PI*2)*4)%4):0;
+    const step=[0,2,0,-2][frame],bob=walking&&frame%2===1?1:0;
+    const ink='#202b32',red='#913f4b',light='#d47b69',steel='#a9c2bd',shade='#547779',gold='#e2b66e';
+    E(Math.round(x),Math.round(y)+7,8,3,'#17282b99');
+    ctx.save();ctx.translate(Math.round(x+dx*stance),Math.round(y+dy*stance)-bob);ctx.scale(side,1);
+    shape(0,0,ink,[[-5,-5],[5,-5],[8,6],[5,9],[-6,9],[-8,6]]);
+    shape(0,0,red,[[-4,-4],[4,-4],[6,6],[4,8],[-5,8],[-6,6]]);
+    R(-5,0,2,6,light);R(3,3,2,4,'#633343');
+    for(const k of [-1,1]){
+      const yy=5+k*step;
+      R(k*3-2,yy,4,5,ink);R(k*3-1,yy,2,3,shade);R(k*3-2,yy+3,4,1,steel);
+    }
+    R(-5,-5,10,9,ink);R(-4,-4,8,7,shade);
+    R(-3,-4,6,4,steel);R(-3,-4,5,1,'#e0d9bd');
+    if(back){R(-4,-3,8,7,red);R(-1,-3,2,6,light);}
+    else{R(-4,2,8,2,'#684a39');R(-1,2,2,2,gold);}
+    const arm=stance<0?-2:stance>0?2:step;
+    R(-7,-4,3,7,ink);R(-6,-3,2,4,steel);
+    R(4,-4+arm,3,7,ink);R(4,-3+arm,2,4,steel);
+    shape(0,0,ink,[[-5,-9],[-3,-14],[3,-14],[5,-11],[5,-5],[-4,-5]]);
+    R(-3,-12,6,6,shade);R(-3,-12,5,2,steel);R(-2,-13,4,1,'#e0d9bd');
+    if(!back){R(front?-3:0,-9,front?6:4,3,ink);R(front?-2:1,-9,front?4:2,1,'#e8d4a6');}
+    else R(-1,-11,2,5,steel);
+    if(!back){
+      shape(-6,1,ink,[[-3,-4],[3,-4],[4,2],[0,6],[-4,2]]);
+      shape(-6,1,'#426d70',[[-2,-3],[2,-3],[3,2],[0,4],[-3,2]]);
+      R(-7,-1,2,5,gold);
+    }
+    ctx.restore();
+    // Weapon follows the actual strike arc rather than a generic body tilt.
+    let angle=Math.atan2(dy,dx);
+    if(stance<0)angle-=sword.halfArc;
+    else if(stance>0)angle+=sword.halfArc;
+    else angle+=.65;
+    const hx=Math.round(x+Math.cos(angle)*7),hy=Math.round(y+Math.sin(angle)*7);
+    const tx=Math.round(x+Math.cos(angle)*(stance?17:13)),ty=Math.round(y+Math.sin(angle)*(stance?17:13));
+    L(ink,4,[hx,hy],[tx,ty]);L(steel,2,[hx,hy],[tx,ty]);R(tx,ty,1,1,'#fff0c4');
+    L(gold,2,[hx-Math.sin(angle)*2,hy+Math.cos(angle)*2],[hx+Math.sin(angle)*2,hy-Math.cos(angle)*2]);
+  }
   function warrior(x,y,dx,dy,phase,isHero,hit=0,boss=false,walking=true,smith=false,stance=0){
     ctx.save();ctx.translate(x,y);let s=boss?1.47:smith?1.17:1;ctx.scale(s,s);
     let side=dx<-.35?-1:1,back=dy<-.55,front=dy>.55;
@@ -1404,7 +1448,7 @@ const render=(function artwork(){
           L('#c5c1a7',1,[-3,2],[3,2]);ctx.restore();
         }else{
           const stance=p.slash<=0?0:sword.duration-p.slash<sword.windup?-1.5:1.65;
-          warrior(p.x,p.y,p.dx,p.dy,stride,true,0,false,moved>.025,false,stance);
+          emberHero(p.x,p.y,p.dx,p.dy,stride,moved>.025,stance);
         }
         if(p.slash>0)swordTrail();
         ctx.restore();
