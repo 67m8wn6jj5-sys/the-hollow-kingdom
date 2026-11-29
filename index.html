@@ -1176,6 +1176,19 @@ const render=(function artwork(){
         }
       }
       R(144,24,64,5,'#696c64');R(144,29,64,4,'#2c373a');
+      // Submerged mosaic fragments distinguish the chapel from the crypt.
+      // Keep the central aisle and interactive objects visually unobstructed.
+      for(const x of [119,233])for(const y of [78,158]){
+        R(x-10,y-10,20,20,'#303c3e');
+        R(x-9,y-9,18,18,'#59655d');
+        R(x-7,y-7,14,14,'#3c5150');
+        for(const [dx,dy] of [[0,-5],[-5,0],[5,0],[0,5]]){
+          R(x+dx-2,y+dy-2,4,4,'#829080');
+          R(x+dx-2,y+dy-2,4,1,'#a1a58a');
+        }
+        R(x-2,y-2,4,4,'#ad956b');
+        L('#303c3e',1,[x-9,y+4],[x-3,y+1],[x+1,y+5],[x+8,y+7]);
+      }
     }
     ctx=g;cachedRoom=S.room;cachedDoor=S.switches.every(Boolean);
   }
