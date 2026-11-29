@@ -1158,6 +1158,18 @@ const render=(function artwork(){
         R(x-16,42,32,20,'#262a2b');R(x-14,40,28,15,'#8a6b57');R(x-11,43,22,10,'#3f2d2b');
         for(let i=-9;i<=9;i+=6)R(x+i,44,2,8,'#b36e4d');
       }
+      // Recessed forge vents: original masonry and ironwork, backdrop only.
+      for(const x of [72,280]){
+        R(x-15,64,30,12,'#292a29');
+        R(x-14,64,28,2,'#9a7960');
+        R(x-14,75,28,2,'#504239');
+        for(let k=-10;k<=10;k+=5){
+          R(x+k,67,3,7,'#715548');
+          R(x+k,67,1,7,'#a47b5b');
+          R(x+k+3,68,1,5,'#b16a43');
+        }
+        R(x-16,77,32,2,'#35302c');
+      }
       for(const x of [50,300])for(const y of [124,171]){
         R(x,y,30,7,'#493c33');R(x,y,30,2,'#79604d');R(x+3,y-3,12,3,'#979089');R(x+19,y-3,7,3,'#816347');
       }
