@@ -1293,11 +1293,14 @@ const render=(function artwork(){
       ctx.arc(e.x,e.y,style.reach,direction-style.angle,direction+style.angle);
       ctx.closePath();
     }
-    ctx.globalAlpha=active?.32*(1-progress):.09+progress*.2;
+    ctx.globalAlpha=active?.32*(1-progress):.16+progress*.24;
     ctx.fillStyle=active?'#ffd791':'#b34d3d';ctx.fill();
     ctx.globalAlpha=active?.9*(1-progress):.45+progress*.45;
     ctx.strokeStyle=active?'#ffe4ae':e.attack==='thrust'?'#e9a368':'#ef8058';
-    ctx.lineWidth=active?2.6:1.2;
+    // Dark under-stroke keeps the warning readable over bright stone and grass.
+    const warningColor=ctx.strokeStyle;
+    ctx.strokeStyle='#251b20';ctx.lineWidth=active?4.6:3.6;ctx.stroke();
+    ctx.strokeStyle=warningColor;ctx.lineWidth=active?2.6:1.8;
     ctx.stroke();
     if(ring){
       ctx.globalAlpha=(active?1-progress:progress)*.7;
