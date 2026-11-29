@@ -1576,7 +1576,9 @@ function openJournal(focusGame){
 journalToggle.onclick=event=>openJournal(event.detail>0);
 journal.addEventListener('close',()=>{if(returnFocusToGame)C.focus({preventScroll:true})});
 window.addEventListener('keydown',e=>{
-  if(!e.repeat&&e.key.toLowerCase()==='i'&&!journal.open){e.preventDefault();openJournal(true)}
+  if(e.defaultPrevented||e.repeat||e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return;
+  if(e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable]'))return;
+  if(e.key.toLowerCase()==='i'&&!document.querySelector('dialog[open]')){e.preventDefault();openJournal(true)}
 });
 document.getElementById('reset').onclick=()=>{if(!confirm('Start a new adventure and erase saved progress?'))return;S=initial();p.hp=5;dead=false;load(0)};let last=performance.now();function frame(t){let dt=Math.min(.04,(t-last)/1000);last=t;if(!journal.open){update(dt);render();}requestAnimationFrame(frame)}render();requestAnimationFrame(frame);
 // Deterministic test hook only when explicitly enabled by URL.
