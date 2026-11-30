@@ -1,5 +1,16 @@
 # Development notes
 
+## Project-wide direction — gameplay first (owner direction, November 29, 2026)
+
+**The goal of this entire project is a genuinely fun, polished Zelda-like action adventure, not preservation of the current prototype or completion of a checklist.** The owner explicitly considers the existing build unfun and does not need its saved games or gameplay preserved. This direction supersedes earlier notes that prioritize backward-compatible saves or a separate preview; neither should block redesign. Keep version history, but feel free to replace systems, maps, art, encounters, progression and save formats when doing so improves the experience. Do not delete repository history or unrelated resources. 
+
+- Prioritize a satisfying moment-to-moment loop: responsive mobile movement and combat, readable enemy tells, distinct enemy behaviors, meaningful risk/reward and satisfying feedback.
+- Build exploration around discovery, secrets, interesting puzzles, memorable landmarks, shortcuts and rewards that change how the player plays. Avoid repetitive filler and empty walking.
+- Use original, cohesive visual and audio design to improve readability, atmosphere and feel. Use the Solarus and Zelda references for design study, not copying restricted assets.
+- Focus on a short, polished vertical slice before expanding content. Play through with ordinary inputs, identify the biggest source of boredom or frustration, improve it, and test again. Prefer substantial gameplay gains over isolated cosmetic tweaks.
+- Passing automated tests is necessary for stability but is not evidence of fun. Record actual playthrough evidence, pacing, control quality, known weaknesses and player feedback. Do not claim real-device testing or player approval without evidence.
+- The owner’s judgment of fun is the final quality gate. Do not declare the project complete merely because a milestone, workflow or test suite passes. Deliver playable iterations for feedback; preview infrastructure and legacy save compatibility are optional, not primary goals. Release changes should still be tested before publication.
+
 ## Drowned Chapel and opening pass
 
 - The opening objective stays on the keeper until the player speaks to him. The keeper introduces the Ember and gives a dodge-and-counter hint. Dialogue wraps at the canvas edge.
