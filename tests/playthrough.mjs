@@ -9,7 +9,7 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,echo:S.chapelEcho,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
 // Optional real Chromium touch input via CDP. Navigation still uses engine
 // state, so this is regression coverage, not a blind human playthrough.
@@ -45,7 +45,7 @@ const controls=async (wanted=[])=>{
   held=next;
 };
 const advance=ms=>page.clock.runFor(ms);
-const press=async k=>{await controls([]);if(touchMode){await controls([k]);await advance(65);await controls([]);}else{await page.keyboard.press(k);await advance(65);}};
+const press=async k=>{await controls([]);if(touchMode){await advance(32);await page.locator('[data-key="'+keyToAction[k]+'"]').tap();await advance(96);}else{await page.keyboard.press(k);await advance(65);}};
 function dirs(dx,dy,threshold=4){
   return [...(Math.abs(dx)>threshold?[dx>0?'ArrowRight':'ArrowLeft']:[]),...(Math.abs(dy)>threshold?[dy>0?'ArrowDown':'ArrowUp']:[])];
 }
@@ -98,9 +98,9 @@ try{
   assert.equal((await state()).votive,false,'The altar should start sealed');
   await walk(176,122,3);await walk(106,122,3);await press('e');
   assert.equal((await state()).bells,0,'Ringing the great bell first should leave the altar sealed');
-  await walk(246,122,3);await press('e');assert.equal((await state()).bells,1);
-  await walk(106,122,3);await press('e');assert.equal((await state()).bells,1);
-  await walk(246,122,3);await press('e');assert.equal((await state()).bells,2);
+  await walk(246,122,3);await press('e');assert.equal((await state()).echo,1,JSON.stringify(await state()));
+  await walk(106,122,3);await press('e');assert.equal((await state()).echo,2,JSON.stringify(await state()));
+  await walk(246,122,3);await press('e');assert.equal((await state()).echo,3,JSON.stringify(await state()));
   await walk(176,122,3);await walk(176,72,3);await press('e');
   assert.equal((await state()).votive,true,'The votive should grant a permanent heart');
   assert.equal((await state()).p.hp,6);
