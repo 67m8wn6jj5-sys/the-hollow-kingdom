@@ -176,6 +176,27 @@ for (const [name, engine, mobile] of [
     } finally {
       await legacy.close();
     }
+    // Same-origin preview must neither read nor overwrite the live save.
+    const liveKey='hollow-kingdom-v1', previewKey='hollow-kingdom-preview-v1';
+    const liveSave=await page.evaluate(k=>localStorage.getItem(k),liveKey);
+    assert.ok(JSON.parse(liveSave).won);
+    await page.goto(base+'/index.html?preview=1#test');
+    await page.waitForFunction(()=>window.__hollow?.state.S.room===0);
+    assert.equal((await state()).won,false,'Preview loaded live victory');
+    assert.match(await page.title(),/Preview/);
+    await page.evaluate(()=>{const p=window.__hollow.state.p;p.x=123;p.y=120;});
+    if(mobile) await page.locator('[data-key=interact]').tap();
+    else await page.keyboard.press('e');
+    await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.metKeeper,previewKey);
+    const previewSave=await page.evaluate(k=>localStorage.getItem(k),previewKey);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),liveKey),liveSave);
+    await page.reload();
+    await page.waitForFunction(()=>window.__hollow?.state.S.metKeeper);
+    assert.equal((await state()).won,false);
+    await page.goto(base+'/index.html#test');
+    await page.waitForFunction(()=>window.__hollow?.state.S.won);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),previewKey),previewSave);
+    console.log(name+': preview save isolation PASS');
     assert.deepEqual(problems,[],'Browser runtime errors');
     console.log(name+': PASS');
   } catch(error) {
