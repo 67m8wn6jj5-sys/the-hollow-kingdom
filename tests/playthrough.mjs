@@ -13,7 +13,7 @@ const state=()=>page.evaluate(()=>{
 });
 // Optional real Chromium touch input via CDP. Navigation still uses engine
 // state, so this is regression coverage, not a blind human playthrough.
-const touchMode=process.env.PLAYTHROUGH_TOUCH==='1';
+const touchMode=process.env.PLAYTHROUGH_TOUCH!=='0';
 const cdp=touchMode?await page.context().newCDPSession(page):null;
 const keyToAction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Space:'attack',e:'interact',Shift:'roll'};
 let activeTouches=[];
@@ -81,7 +81,7 @@ async function leaveEast(room){
     await step([390,136]);
   }throw new Error('East exit blocked '+JSON.stringify(await state()));
 }
-async function snap(n){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-'+n+'.png'});}
+async function snap(n){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-'+(touchMode?'touch-':'keyboard-')+n+'.png'});}
 try{
   await page.clock.install();
   await page.goto(base+'/index.html#test');
