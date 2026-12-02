@@ -1278,7 +1278,24 @@ const render=(function artwork(){
   // Original integer-grid hero sprite: four facing directions, four walk poses,
   // anticipation and follow-through. Gameplay position and hitboxes are unchanged.
   // Original hand-authored pixel clusters, rendered at native canvas resolution.
+  // HK-ART-001: original art-director indexed idle candidates, no external assets.
+  const scoutIdleFrames=[[".........oooooo.........","........ohhhhhao........",".......ohhhaaaaao.......",".......ohhaaaaao........",".......oaaaaaado........",".......odddddddo........",".......offoffodo........",".......offffffdo........","........otffto..........",".........oooo...........","......oooggggooo........",".....oggglggggggo.......","....ogggllggggdggo......","....oggglgggggddgo......","....odggggggggdddo......","...ooogggggggddooo......","..osssoggggggdoffo......","..oshsoggggggdoffo......","..osssobbbgbbdooo.......","..osssobbbbbbo..........","...osogggoggggo.........","....oogggoggggo.........","......oggooggggo........","......oddo.ogddo........","......oddo..oddo........","......obbo..obbo........",".....obbbbo.obbbbo......",".....oooooo.oooooo......"],[".........ooooo..........","........occccco.........",".......occlcccco........","......occllccccco.......","......occccccccdo.......","......occcddddddo.......","......ocdfoffodo........",".......odfffffo.........","........otffto..........",".........oooo...........","......ooossssooo........",".....osshssssscco.......","....osshssssssccco......","....osssssssssccco......","....odssssssssccdo......","...offosssssssccdo......","...offosssssssccdo......","....ooobbbgbbcccdo......","......obbbbbbcccdo......","......odddoddcccdo......","......odddoddcccdo......","......odddoddccdo.......","......oddo.odddo........","......oddo..oddo........","......obbo..obbo........",".....obbbbo.obbbbo......",".....oooooo.oooooo......","........................"]];
+  const scoutPalette={o:'#242431',h:'#e8d4a1',a:'#b68a50',d:'#46505a',f:'#e9b68d',t:'#a56d58',g:'#657c49',l:'#a5b66c',s:'#608b98',b:'#704c39',c:'#536a91'};
+  const scoutIdleCanvases=scoutIdleFrames.map(rows=>{
+    const canvas=document.createElement('canvas');canvas.width=24;canvas.height=28;
+    const p=canvas.getContext('2d');
+    rows.forEach((row,y)=>Array.from(row).forEach((key,x)=>{if(scoutPalette[key]){p.fillStyle=scoutPalette[key];p.fillRect(x,y,1,1)}}));
+    return canvas;
+  });
+  // Candidate A is the front idle only; legacy animation remains until sheet review.
+  function drawScoutIdle(x,y){
+    E(Math.round(x),Math.round(y)+8,9,3,'#17282b99');
+    ctx.save();ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(scoutIdleCanvases[0],Math.round(x)-12,Math.round(y)-18);
+    ctx.restore();
+  }
   function emberHero(x,y,dx,dy,phase,walking,stance){
+    if(!walking && !stance && dy>0 && Math.abs(dy)>=Math.abs(dx)){drawScoutIdle(x,y);return;}
     const vertical=Math.abs(dy)>=Math.abs(dx),back=vertical&&dy<0,front=vertical&&!back;
     const side=vertical?1:dx<0?-1:1;
     const frame=walking?Math.floor(phase/(Math.PI*2)*4)%4:0;
