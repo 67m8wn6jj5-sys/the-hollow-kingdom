@@ -65,3 +65,9 @@ Regression runs can verify collision, saved progress, and route availability. Re
 The Warden regression exposed a keyboard focus conflict: after a pointer-opened journal closed, Space reactivated Journal. Closing a journal opened by pointer or the I shortcut now returns focus to the canvas. Keyboard navigation through the Journal button keeps native focus restoration.
 
 The Warden playthrough also exposed a pacing problem: both crypt shades followed the player into the arena and attacked during the boss's recovery windows. The ward now stops their pursuit at the arena threshold, keeping the fight focused on reading the Warden’s patterns. The regression route crosses the crypt and turns the lamps before taking on the boss.
+
+### Visible touch evaluation
+
+On the redesign checkpoint, a clean preview with the debug hook removed accepted touch input in a 393 × 852 Chromium viewport. The player reached the keeper, used the interaction button, and followed the road into the woods. The checks read only the displayed objectives and the controls. A repeat with the same fixed press lengths missed the keeper interaction, so this establishes a successful opening pass rather than a repeatable or complete chapter run. The GitHub browser regression separately passed desktop Chromium, phone-sized WebKit, and the state-guided chapter route. Neither test measures a physical iPhone or first-time enjoyment.
+
+[Touch-only woodland entrance screenshot](docs/evidence/touch-opening-woods.png) · [Browser regression](https://github.com/67m8wn6jj5-sys/the-hollow-kingdom/actions/runs/46199936722)
