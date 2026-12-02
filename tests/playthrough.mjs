@@ -9,16 +9,43 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));
 let held=new Set();
 const state=()=>page.evaluate(()=>{
   const {S,p,enemies,dead}=window.__hollow.state;
-  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
+  return {room:S.room,key:S.hasKey,switches:S.switches,won:S.won,carryingEmber:S.carryingEmber,rekindled:S.rekindled,votive:S.votive,bells:S.chapelBells,echo:S.chapelEcho,ashsteel:S.ashsteel,dead,p:{...p},enemies:enemies.filter(e=>e.hp>0).map(e=>({...e}))};
 });
+// Optional real Chromium touch input via CDP. Navigation still uses engine
+// state, so this is regression coverage, not a blind human playthrough.
+const touchMode=process.env.PLAYTHROUGH_TOUCH!=='0';
+const cdp=touchMode?await page.context().newCDPSession(page):null;
+const keyToAction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Space:'attack',e:'interact',Shift:'roll'};
+let activeTouches=[];
+async function touchControls(next){
+  const actions=[...next].map(k=>keyToAction[k]);
+  const points=await page.evaluate(actions=>{
+    const dirs=actions.filter(a=>['up','down','left','right'].includes(a));
+    const center=a=>{const r=document.querySelector('[data-key="'+a+'"]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};};
+    const out=[];
+    if(dirs.length){
+      const h=dirs.find(a=>a==='left'||a==='right'),v=dirs.find(a=>a==='up'||a==='down');
+      const p=center(h||v);if(h&&v)p.y=center(v).y;
+      out.push({...p,id:1});
+    }
+    for(const [a,id] of [['attack',2],['interact',3],['roll',4]])if(actions.includes(a))out.push({...center(a),id});
+    return out;
+  },actions);
+  // CDP touchEnd ends all contacts; restart only when the contact set changes.
+  const same=activeTouches.length===points.length&&activeTouches.every(p=>points.some(q=>q.id===p.id));
+  if(!same&&activeTouches.length)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  if(points.length)await cdp.send('Input.dispatchTouchEvent',{type:same?'touchMove':'touchStart',touchPoints:points});
+  activeTouches=points;
+}
 const controls=async (wanted=[])=>{
   const next=new Set(wanted);
+  if(touchMode){await touchControls(next);held=next;return;}
   for(const k of held)if(!next.has(k))await page.keyboard.up(k);
   for(const k of next)if(!held.has(k))await page.keyboard.down(k);
   held=next;
 };
 const advance=ms=>page.clock.runFor(ms);
-const press=async k=>{await controls([]);await page.keyboard.press(k);await advance(65);};
+const press=async k=>{await controls([]);if(touchMode){await advance(32);await page.locator('[data-key="'+keyToAction[k]+'"]').tap();await advance(96);}else{await page.keyboard.press(k);await advance(65);}};
 function dirs(dx,dy,threshold=4){
   return [...(Math.abs(dx)>threshold?[dx>0?'ArrowRight':'ArrowLeft']:[]),...(Math.abs(dy)>threshold?[dy>0?'ArrowDown':'ArrowUp']:[])];
 }
@@ -31,12 +58,12 @@ async function step(target,opts={}){
   let attack=false;
   if(nearby){
     const ex=nearby.x-p.x,ey=nearby.y-p.y,d=Math.hypot(ex,ey);
-    if(d<35 && p.cd<.07 && !opts.noFight){
+    if(d<35 && p.cd<.035 && !opts.noFight){
       // Aim at nearby threats with ordinary directional input, then swing.
       dx=ex;dy=ey;attack=true;attacks++;
     }
   }
-  await controls([...dirs(dx,dy),...(attack?['Space']:[])]);
+  await controls([...dirs(dx,dy,attack?1:4),...(attack?['Space']:[])]);
   await advance(80);ticks++;
 }
 async function walk(x,y,room,limit=180){
@@ -44,7 +71,7 @@ async function walk(x,y,room,limit=180){
     const s=await state();
     if(s.room!==room){await controls([]);return s;}
     if(Math.hypot(s.p.x-x,s.p.y-y)<7){await controls([]);return s;}
-    await step([x,y]);
+    await step([x,y],{noFight:room===2});
   }
   throw new Error('Could not reach '+[x,y]+' '+JSON.stringify(await state()));
 }
@@ -54,7 +81,7 @@ async function leaveEast(room){
     await step([390,136]);
   }throw new Error('East exit blocked '+JSON.stringify(await state()));
 }
-async function snap(n){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-'+n+'.png'});}
+async function snap(n){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-'+(touchMode?'touch-':'keyboard-')+n+'.png'});}
 try{
   await page.clock.install();
   await page.goto(base+'/index.html#test');
@@ -71,8 +98,9 @@ try{
   assert.equal((await state()).votive,false,'The altar should start sealed');
   await walk(176,122,3);await walk(106,122,3);await press('e');
   assert.equal((await state()).bells,0,'Ringing the great bell first should leave the altar sealed');
-  await walk(246,122,3);await press('e');assert.equal((await state()).bells,1);
-  await walk(106,122,3);await press('e');assert.equal((await state()).bells,2);
+  await walk(246,122,3);await press('e');assert.equal((await state()).echo,1,JSON.stringify(await state()));
+  await walk(106,122,3);await press('e');assert.equal((await state()).echo,2,JSON.stringify(await state()));
+  await walk(246,122,3);await press('e');assert.equal((await state()).echo,3,JSON.stringify(await state()));
   await walk(176,122,3);await walk(176,72,3);await press('e');
   assert.equal((await state()).votive,true,'The votive should grant a permanent heart');
   assert.equal((await state()).p.hp,6);
@@ -99,12 +127,21 @@ try{
   await snap('forge');
   await page.reload();
   await page.waitForFunction(()=>window.__hollow?.state.S.ashsteel);
-  await walk(176,255,4);
-  assert.equal((await state()).room,2);
-  await walk(48,32,2);await walk(48,136,2);
+  await walk(176,0,4);
+  assert.equal((await state()).room,1,'Ashsteel opens the forge spillway into the wood');
+  await page.reload();
+  await page.waitForFunction(()=>window.__hollow?.state.S.entrySide==='spillway');
+  assert.ok((await state()).p.x>300,'The spillway landing survives a reload');
+  await walk(324,136,1);await leaveEast(1);assert.equal((await state()).room,2);
   await walk(66,136,2);await press('e');
+  await walk(147,127,2);await press('e');
+  await page.getByRole('button',{name:'Journal'}).tap();
+  await page.getByText('Crypt relief · Crescent in the north lamp, full sun in the south.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Close',exact:true}).tap();
   await walk(112,136,2);await walk(112,56,2);await press('e');
   await walk(112,136,2);await walk(112,208,2);await press('e');
+  assert.deepEqual((await state()).switches,[true,false],'A southern crescent leaves the ward shut');
+  await press('e');
   assert.deepEqual((await state()).switches,[true,true]);await snap('03-ward');
   // Restore at the crypt refuge before facing the boss.
   await walk(112,136,2);await walk(66,136,2);await press('e');
@@ -119,7 +156,7 @@ try{
       if(safeX<215||safeX>361){safeX=p.x;safeY=p.y+(p.y>128?-36:36);}
       if(safeY<29||safeY>225){safeY=p.y;safeX=p.x+(p.x>287?-36:36);}
       let k=dirs(safeX-p.x,safeY-p.y);
-      if(p.rollCd<.04 && (b.mode==='strike'||b.timer<.20) && d<48){await controls(k);await page.keyboard.press('Shift');rolls++;}
+      if(p.rollCd<.04 && (b.mode==='strike'||b.timer<.20) && d<48){await controls(k);if(touchMode){await controls([...k,'Shift']);await advance(16);await controls(k);}else await page.keyboard.press('Shift');rolls++;}
       else await controls(k);
     }else if(d>34)await controls(dirs(dx,dy));
     else if(p.cd<.08 && p.roll<=0){await controls([...dirs(dx,dy,2),'Space']);attacks++;}
@@ -144,6 +181,6 @@ try{
   await page.reload();
   await page.waitForFunction(()=>window.__hollow?.state.S.rekindled);
   assert.deepEqual(errors,[]);
-  console.log('PLAYTHROUGH PASS',JSON.stringify({ticks,rolls,attacks,state:await state()}));
+  console.log('PLAYTHROUGH PASS',JSON.stringify({touchMode,ticks,rolls,attacks,state:await state()}));
 }catch(e){await controls([]);await page.screenshot({path:'qa-artifacts/playthrough-failure.png'});console.error('PLAYTHROUGH FAIL',e);process.exitCode=1;}
 finally{await browser.close();}

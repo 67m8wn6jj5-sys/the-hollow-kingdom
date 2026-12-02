@@ -111,15 +111,39 @@ for (const [name, engine, mobile] of [
     await snapshot('03-crypt');
     for(const y of [48,208]){
       await page.evaluate(y=>{let p=window.__hollow.state.p;p.x=112;p.y=y;},y);
-      if(mobile) await page.locator('[data-key=interact]').tap();
-      else await page.keyboard.press('e');
-      await page.waitForTimeout(100);
+      for(let turn=0;turn<(y===208?2:1);turn++){
+        if(mobile) await page.locator('[data-key=interact]').tap();
+        else await page.keyboard.press('e');
+        await page.waitForTimeout(100);
+      }
     }
     assert.deepEqual((await state()).switches,[true,true]);
     await snapshot('04-open-ward');
-    // Deterministic boss combat, using the actual game damage routine.
-    await page.evaluate(()=>{const a=window.__hollow, b=a.state.enemies.find(e=>e.type==='boss');
-      for(let i=0;i<10;i++){Object.assign(a.state.p,{x:b.x-22,y:b.y,dx:1,dy:0,cd:0});a.slash();}});
+    // Exercise the sword phases and boss hurtbox separately from navigation.
+    const sword = await page.evaluate(()=>{
+      const a=window.__hollow, {p,enemies}=a.state;
+      const boss=enemies.find(enemy=>enemy.type==='boss');
+      for(const enemy of enemies)if(enemy!==boss)enemy.hp=0;
+      Object.assign(p,{x:boss.x-22,y:boss.y,dx:1,dy:0,cd:0,inv:999});
+      a.slash();
+      const duringWindup=boss.hp;
+      a.update(.03);
+      const beforeContact=boss.hp;
+      a.update(.03);
+      const afterContact=boss.hp;
+      for(let i=0;i<8;i++)a.update(.04);
+      return {duringWindup,beforeContact,afterContact,afterRecovery:boss.hp};
+    });
+    assert.deepEqual(sword,{duringWindup:10,beforeContact:10,afterContact:9,afterRecovery:9});
+    await page.evaluate(()=>{
+      const a=window.__hollow, {p,enemies}=a.state;
+      const boss=enemies.find(enemy=>enemy.type==='boss');
+      for(let i=0;i<9;i++){
+        Object.assign(p,{x:boss.x-22,y:boss.y,dx:1,dy:0,cd:0});
+        a.slash();
+        for(let j=0;j<8;j++)a.update(.04);
+      }
+    });
     assert.equal((await state()).won,true);
     await snapshot('05-victory');
     await page.reload();
@@ -152,6 +176,27 @@ for (const [name, engine, mobile] of [
     } finally {
       await legacy.close();
     }
+    // Same-origin preview must neither read nor overwrite the live save.
+    const liveKey='hollow-kingdom-v1', previewKey='hollow-kingdom-preview-v1';
+    const liveSave=await page.evaluate(k=>localStorage.getItem(k),liveKey);
+    assert.ok(JSON.parse(liveSave).won);
+    await page.goto(base+'/index.html?preview=1#test');
+    await page.waitForFunction(()=>window.__hollow?.state.S.room===0);
+    assert.equal((await state()).won,false,'Preview loaded live victory');
+    assert.match(await page.title(),/Preview/);
+    await page.evaluate(()=>{const p=window.__hollow.state.p;p.x=123;p.y=120;});
+    if(mobile) await page.locator('[data-key=interact]').tap();
+    else await page.keyboard.press('e');
+    await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.metKeeper,previewKey);
+    const previewSave=await page.evaluate(k=>localStorage.getItem(k),previewKey);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),liveKey),liveSave);
+    await page.reload();
+    await page.waitForFunction(()=>window.__hollow?.state.S.metKeeper);
+    assert.equal((await state()).won,false);
+    await page.goto(base+'/index.html#test');
+    await page.waitForFunction(()=>window.__hollow?.state.S.won);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),previewKey),previewSave);
+    console.log(name+': preview save isolation PASS');
     assert.deepEqual(problems,[],'Browser runtime errors');
     console.log(name+': PASS');
   } catch(error) {

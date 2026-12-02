@@ -1,5 +1,16 @@
 # Development notes
 
+## Project-wide direction — gameplay first (owner direction, November 29, 2026)
+
+**The goal of this entire project is a genuinely fun, polished Zelda-like action adventure, not preservation of the current prototype or completion of a checklist.** The owner explicitly considers the existing build unfun and does not need its saved games or gameplay preserved. This direction supersedes earlier notes that prioritize backward-compatible saves or a separate preview; neither should block redesign. Keep version history, but feel free to replace systems, maps, art, encounters, progression and save formats when doing so improves the experience. Do not delete repository history or unrelated resources. 
+
+- Prioritize a satisfying moment-to-moment loop: responsive mobile movement and combat, readable enemy tells, distinct enemy behaviors, meaningful risk/reward and satisfying feedback.
+- Build exploration around discovery, secrets, interesting puzzles, memorable landmarks, shortcuts and rewards that change how the player plays. Avoid repetitive filler and empty walking.
+- Use original, cohesive visual and audio design to improve readability, atmosphere and feel. Use the Solarus and Zelda references for design study, not copying restricted assets.
+- Focus on a short, polished vertical slice before expanding content. Play through with ordinary inputs, identify the biggest source of boredom or frustration, improve it, and test again. Prefer substantial gameplay gains over isolated cosmetic tweaks.
+- Passing automated tests is necessary for stability but is not evidence of fun. Record actual playthrough evidence, pacing, control quality, known weaknesses and player feedback. Do not claim real-device testing or player approval without evidence.
+- The owner’s judgment of fun is the final quality gate. Do not declare the project complete merely because a milestone, workflow or test suite passes. Deliver playable iterations for feedback; preview infrastructure and legacy save compatibility are optional, not primary goals. Release changes should still be tested before publication.
+
 ## Drowned Chapel and opening pass
 
 - The opening objective stays on the keeper until the player speaks to him. The keeper introduces the Ember and gives a dodge-and-counter hint. Dialogue wraps at the canvas edge.
@@ -44,3 +55,24 @@ Reloads now restore the entrance the player used to enter the current room. Exis
 ## Chapter I v0.4 release verification
 
 The complete chapter was played through with browser touch events in a 393 × 852 mobile Chromium viewport. The route covered the chapel puzzle, forge trial, simultaneous move and strike input, Warden dodges, and the saved return to Ashwick. Desktop Chromium and iPhone-sized WebKit also passed the draft workflow. Touchscreen results use browser emulation. Physical iPhone timing and performance were not measured.
+
+## Quality redesign and acceptance gate
+
+The v0.4 candidate relied on uniform scenery, instantaneous sword hits, a two-interaction ward and dead-end optional branches. The redesign prioritizes recognizable landmarks, attack timing and spatial commitment, reusable puzzle clues, and a shortcut that makes the optional forge change the route. The field journal preserves known clues and shows earned equipment. Existing save fields still represent cleared wards and completed chapel puzzles.
+
+Pinned technical references for this pass:
+
+- [Mystery of Solarus DX](https://gitlab.com/solarus-games/games/zsdx/-/tree/e904d7904d74a97a50992b1340431d5d8f341d69). Compare village landmarks, gaps between attack opportunities, and visually distinct dungeon machinery.
+- [Solarus engine](https://gitlab.com/solarus-games/solarus/-/tree/4339fd05b242a51d8cdc0ba562adbb5e2a7017cc). Compare the separation of entity movement, collision, state, and presentation.
+- [Children of Solarus](https://gitlab.com/solarus-games/games/children-of-solarus/-/tree/ea57c2b76cc43690efa28f222082f9438d4d2e6d). Compare environmental affordances and foreground/background layering. Its license file still calls out Nintendo-content placeholders despite the free-assets remake goal.
+- [Nintendo's original A Link to the Past manual](https://www.nintendo.co.jp/clvs/manuals/common/pdf/CLV-P-SAAEE.pdf). Compare visual priorities for direction, equipped items, and objectives.
+
+These projects inform design and technical analysis. The candidate contains original drawing and sound synthesis code. Reference screenshots belong in comparison materials only.
+
+Regression runs can verify collision, saved progress, and route availability. Release evaluation still requires a visible touch-only session with no debug state or fixture, a timed human run to evaluate pacing, and approval from the player. Measure real-device performance separately from desktop browser emulation. Keep the release branch and GitHub Pages untouched pending approval.
+
+[Visual comparison and remaining quality gaps](docs/quality-comparison.md) pairs the prior release with the redesign and records what each benchmark still does better.
+
+The Warden regression exposed a keyboard focus conflict: after a pointer-opened journal closed, Space reactivated Journal. Closing a journal opened by pointer or the I shortcut now returns focus to the canvas. Keyboard navigation through the Journal button keeps native focus restoration.
+
+The Warden playthrough also exposed a pacing problem: both crypt shades followed the player into the arena and attacked during the boss's recovery windows. The ward now stops their pursuit at the arena threshold, keeping the fight focused on reading the Warden’s patterns. The regression route crosses the crypt and turns the lamps before taking on the boss.
