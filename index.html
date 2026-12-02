@@ -1294,8 +1294,17 @@ const render=(function artwork(){
     ctx.drawImage(scoutIdleCanvases[0],Math.round(x)-12,Math.round(y)-18);
     ctx.restore();
   }
+  // User-created reference artwork, project-specific permission; extracted by art director HK-ART-001 r3.
+  const referenceHero=new Image();
+  referenceHero.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAA3CAMAAABJoPgRAAAAkFBMVEWXLijL1t4rHh1eLSdlbmtmUC3PXGSdjVqUnKOwN0TZsJ3DOTTixLG00NqHfYZ4g3l4fIVvpq2XrcWsWE4pttPDQjXmvMXCg3AyamZlOkZOs8WoQB+uiTq4x7rENUcAAACzOjEDAgRzNiqFg4aTqbGwQjJ1iYxyNRiKhXUzJyYwIhmGe3iQNi5TZWlyk5GQsrJ4PnvFAAAAMHRSTlP/////////////////////////////////////////AP////////////////////9XHQm7AAADCUlEQVR42s2W547rOAxGZUmOWxynTLl325BUs1zf/+2Wdu5iMoi9mD8LLAMkjnP8iU1UxMc3Tfy/QP1dkHCe7TfAlhAxsfM3wGGIMkkS+69gS4oCiW5RvZp9kOUEiEENDMpHza+g6VVKpBSligSrzmYbzHsqDr/MBRH3QKNpALhzAAMJnM9mC+xTAMevw/pRgeIk6Q1Qk2BAHNyhcpUDAJGi9c+gIf4NnHNiUWTSOQjJdQdkoeL1AFUBUFUA9Jmgr+BQQbo6ur4vijugA4Jice/GF1AtimZ7aVLOrZEXKnViH3SE95CAMLxCRdb326DKkThw5vLlieDP2yAMdZTEvkmZiBU0G6Baw3x5uQW6vbysIDUbYMuF+YvKt/J4ux3fkjIUIKg9Paen7VhDvJfHxcryRgegru83at1z79ziIVnkjpkCVwR/2moKI8MgJMZD9v4eUVXD0Hm/1Y/GdEIoxDT7I0VUIGJ7ss8gojmfpFTBqyGQD0p1594g1r922D9g0lE/1Z2qf16sze2FahnrqaEusfYBtEnnYLI+qemqRztpnf+s/5zsBE4mc/MJJh33YRwtOOu1Z0U92eKQ68itxOQDiPAKcRxzZcdcWz9abclq3THIc0B/Lo0qDNKOFr3VfvaztjkyHCnwvllb7Q42vTHRjt4j+XHk5ceLwmka89g35mQeom7O50j5iCiC8dfcewqIeibpT61/TE/fysGpGXGqytWKCdFyi3dN8zXh3b2/0Wbl2zE5lpnlEvGtIM1XMBLfJJTpJTtm2bG9pBKJeK7Ep1rzVJQOsnTKflwyn2YAUghSz437QRSZk7798Vs2ybQtukAkN8BOzlj9rrKULRPiFW3sus1pZizKiG0qZZqhlHjt2+2Je7aXuk4yzqDI+MJem51hb87IXgX0LfLEJzTtDuhPXJgwfrQGteBc+dM2aIzBMZ8UP4GU2xGbHVAzmAMtO/fEg8WiNpvgwhVcntUJHJZO1JsHktEG4aLuX1hyBjQ7J5fR+Dk3+OTyvdk5kB59av/zvwp/A0Pq9jNE6Q7IAAAAAElFTkSuQmCC';
+  function drawReferenceHero(x,y){
+    E(Math.round(x),Math.round(y)+8,9,3,'#17282b99');
+    ctx.save();ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(referenceHero,Math.round(x)-14,Math.round(y)-29,29,40);
+    ctx.restore();
+  }
   function emberHero(x,y,dx,dy,phase,walking,stance){
-    if(!walking && !stance && dy>0 && Math.abs(dy)>=Math.abs(dx)){drawScoutIdle(x,y);return;}
+    if(!walking && !stance && dy>0 && Math.abs(dy)>=Math.abs(dx) && referenceHero.complete && referenceHero.naturalWidth===40 && referenceHero.naturalHeight===55){drawReferenceHero(x,y);return;}
     const vertical=Math.abs(dy)>=Math.abs(dx),back=vertical&&dy<0,front=vertical&&!back;
     const side=vertical?1:dx<0?-1:1;
     const frame=walking?Math.floor(phase/(Math.PI*2)*4)%4:0;
