@@ -50,3 +50,8 @@
 ### HK-ART-001 — indexed idle candidate
 - Manager assignment and art director A/B reviewed at baseline f968b138. Commit `a13710f674bc0702f48e1d8268ac59a00c93a16f` embeds both original 24×28 indexed frames, renders A for front-facing idle, retains legacy renderer for other poses. No external assets or license dependency; no mechanics or saves changed. Both grids checked for 28 rows of 24 pixels; committed source re-fetched. This is an intermediate visual candidate, not acceptance; pose discontinuity is expected until full sheet integration.
 - Browser screenshots, CI results and physical iPhone tests not obtained in this run. Next: QA capture A and B at native/mobile scale on grass and dungeon, manager select or reject; developer then author full directional walk/attack sheet with consistent silhouette and feet alignment. Do not advance to enemies until manager accepts hero. Main/Pages untouched.
+
+
+### HK-ART-001 r3 — source transfer resolved
+- Commit `96af3c7667007c02841ef4da7641864d31a84025` embeds art director's 40×55 transparent PNG from user-created reference, project-specific permission, PR comment 7344910514. Front idle renders at 29×40 nearest-neighbor with existing shadow; legacy animation fallback remains. No gameplay or save edits. Re-fetched source confirms integration. Provisional crop, not artistic acceptance.
+- Next: QA capture actual idle at native/mobile scale, check edges and feet; developer author articulated directional frames after visual review, retaining existing mechanics. Browser screenshots and same-revision CI not yet verified; no physical iPhone test. Main/Pages untouched.
