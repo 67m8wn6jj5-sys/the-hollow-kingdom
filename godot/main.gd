@@ -46,6 +46,7 @@ var sounds: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
 var muted: bool = false
 var testing: bool = false
+var start_pending: bool = true
 
 func _ready() -> void:
 	rng.randomize()
@@ -126,11 +127,17 @@ func make_sounds() -> void:
 		var duration: float = spec[1]
 		var variants: Array[AudioStreamWAV] = []
 		for i in range(3 if key == "pop" or key == "bounce" else 1):
-			variants.append(make_effect(key, duration, i))
+			var sample: AudioStreamWAV = make_effect(key, duration, i)
+			# Register the short effects before the player needs them.
+			if OS.has_feature("web") and sample.can_be_sampled():
+				AudioServer.register_stream_as_sample(sample)
+			variants.append(sample)
 		sounds[key] = variants
 	for i in range(8):
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -12.0
+		if OS.has_feature("web"):
+			player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 		add_child(player)
 		voices.append(player)
 		voice_priority.append(0)
@@ -291,6 +298,8 @@ func set_aim(p: Vector2) -> void:
 	aim = d.normalized()
 
 func press(p: Vector2) -> void:
+	if start_pending:
+		return
 	if Rect2(507, 240, 118, 32).has_point(p):
 		muted = not muted
 		if muted:
@@ -323,6 +332,12 @@ func press(p: Vector2) -> void:
 	set_aim(p)
 
 func release(p: Vector2) -> void:
+	# Start on release: Safari grants audio permission on a completed tap.
+	if start_pending:
+		start_pending = false
+		play_sound("drop")
+		queue_redraw()
+		return
 	if not aiming or flying or state != "play":
 		return
 	set_aim(p)
@@ -628,7 +643,14 @@ func _draw() -> void:
 		p.x = clampf(p.x - 24, LEFT + 3, RIGHT - 84)
 		label_at(p + Vector2(1, 1), fx["text"], 17, Color(0.0, 0.0, 0.0, tint.a))
 		label_at(p, fx["text"], 17, tint)
-	if state != "play" and falling_bubbles.is_empty():
+	if start_pending:
+		draw_rect(Rect2(152, 89, 336, 170), Color("#111a30fa"))
+		draw_rect(Rect2(152, 89, 336, 170), Color("#60769b"), false, 2)
+		label_at(Vector2(221, 127), "BUBBLE FORGE", 24, Color("#f9ca55"))
+		label_at(Vector2(227, 166), "TAP TO PLAY", 21)
+		label_at(Vector2(187, 203), "Tap to enable arcade sound", 16)
+		label_at(Vector2(199, 230), "Match 3 or more bubbles", 14, Color("#a6b3d1"))
+	elif state != "play" and falling_bubbles.is_empty():
 		draw_rect(Rect2(155, 110, 330, 140), Color("#111a30ef"))
 		draw_rect(Rect2(155, 110, 330, 140), Color("#60769b"), false, 2)
 		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, Color("#f9ca55"))
@@ -636,6 +658,19 @@ func _draw() -> void:
 		label_at(Vector2(204, 220), "Tap for next level" if state == "clear" else "Tap to try again", 16)
 
 func run_self_test() -> void:
+	# Startup tap is consumed and does not fire a shot or start the timer.
+	var startup_down := InputEventScreenTouch.new()
+	startup_down.index = 0
+	startup_down.pressed = true
+	startup_down.position = Vector2(320, 170)
+	_input(startup_down)
+	var startup_ok: bool = start_pending and not aiming and not timer_started
+	var startup_up := InputEventScreenTouch.new()
+	startup_up.index = 0
+	startup_up.pressed = false
+	startup_up.position = startup_down.position
+	_input(startup_up)
+	startup_ok = startup_ok and not start_pending and not flying and not timer_started and shots_fired == 0
 	board.clear()
 	depth = 0
 	score = 0
@@ -643,7 +678,7 @@ func run_self_test() -> void:
 	board[Vector2i(1, 0)] = 0
 	board[Vector2i(0, 1)] = 0
 	board[Vector2i(0, 2)] = 1
-	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50
+	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and falling_bubbles.size() == 1 and burst.size() == 18 and drop_notice == "DROP +20"
 	if falling_bubbles.size() == 1:
 		var original_y: float = falling_bubbles[0]["p"].y
