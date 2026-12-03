@@ -34,13 +34,96 @@ var falling_bubbles: Array[Dictionary] = []
 var drop_notice: String = ""
 var notice: String = ""
 var notice_time: float = 0.0
+var countdown: float = 25.0
+var timer_started: bool = false
+var warned: bool = false
+var descent_target: float = 0.0
+var ceiling_flash: float = 0.0
+var rings: Array[Dictionary] = []
+var score_fx: Array[Dictionary] = []
+var sounds: Dictionary = {}
+var voices: Array[AudioStreamPlayer] = []
+var voice_index: int = 0
+var muted: bool = false
+var testing: bool = false
 
 func _ready() -> void:
 	rng.randomize()
+	testing = "--self-test" in OS.get_cmdline_user_args()
+	make_sounds()
 	make_bubble_textures()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
+
+# Short original synthesized arcade effects, baked once into PCM samples.
+func make_sounds() -> void:
+	for spec in [["pop", 0.12, 850.0, 160.0, 0.42], ["bounce", 0.09, 480.0, 260.0, 0.0], ["drop", 0.35, 660.0, 125.0, 0.10], ["shoot", 0.09, 270.0, 640.0, 0.05], ["warning", 0.15, 800.0, 800.0, 0.0], ["ceiling", 0.30, 140.0, 65.0, 0.18]]:
+		var duration: float = spec[1]
+		var count: int = int(duration * 22050)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var phase: float = 0.0
+		for i in range(count):
+			var t: float = float(i) / float(count)
+			phase += TAU * lerpf(float(spec[2]), float(spec[3]), t) / 22050.0
+			var env: float = minf(1.0, t * 45.0) * pow(1.0 - t, 2.0)
+			var noise: float = sin(float(i) * 78.233) * 0.5
+			var sample: float = (sin(phase) * 0.75 + sin(phase * 2.0) * 0.15 + noise * float(spec[4])) * env
+			data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 25000))
+		var stream := AudioStreamWAV.new()
+		stream.format = AudioStreamWAV.FORMAT_16_BITS
+		stream.mix_rate = 22050
+		stream.data = data
+		sounds[spec[0]] = stream
+	for i in range(6):
+		var player := AudioStreamPlayer.new()
+		player.volume_db = -10.0
+		add_child(player)
+		voices.append(player)
+
+func play_sound(key: String, pitch: float = 1.0) -> void:
+	if muted or testing or voices.is_empty() or not sounds.has(key):
+		return
+	var player: AudioStreamPlayer = voices[voice_index]
+	voice_index = (voice_index + 1) % voices.size()
+	player.stop()
+	player.stream = sounds[key]
+	player.pitch_scale = pitch
+	player.play()
+
+func interval() -> float:
+	return maxf(10.0, 25.0 - float(level - 1) * 2.0)
+
+func update_ceiling(delta: float) -> void:
+	if state != "play" or not timer_started:
+		return
+	countdown = maxf(0.0, countdown - delta)
+	if countdown <= 3.0 and not warned:
+		warned = true
+		play_sound("warning")
+	if countdown <= 0.0 and not flying:
+		descent_target += DY
+		countdown = interval()
+		warned = false
+		ceiling_flash = 0.55
+		play_sound("ceiling")
+	if depth < descent_target:
+		depth = move_toward(depth, descent_target, DY * 3.5 * delta)
+		for n in board:
+			if center(n).y + R >= LIMIT:
+				state = "lose"
+				flying = false
+				aiming = false
+				break
+
+func add_ring(p: Vector2, tint: Color, size: float) -> void:
+	if rings.size() < 48:
+		rings.append({"p": p, "c": tint, "size": size, "t": 0.38})
+
+func add_score_fx(p: Vector2, value: String, tint: Color) -> void:
+	if score_fx.size() < 12:
+		score_fx.append({"p": p, "text": value, "c": tint, "t": 1.0})
 
 func center(cell: Vector2i) -> Vector2:
 	return Vector2(LEFT + R + cell.x * R * 2.0 + (cell.y % 2) * R, TOP + depth + cell.y * DY)
@@ -60,8 +143,15 @@ func start_level() -> void:
 	board.clear()
 	burst.clear()
 	falling_bubbles.clear()
+	rings.clear()
+	score_fx.clear()
 	drop_notice = ""
 	depth = 0
+	descent_target = 0.0
+	countdown = interval()
+	timer_started = false
+	warned = false
+	ceiling_flash = 0.0
 	misses = 0
 	state = "play"
 	flying = false
@@ -97,6 +187,11 @@ func set_aim(p: Vector2) -> void:
 	aim = d.normalized()
 
 func press(p: Vector2) -> void:
+	if Rect2(507, 240, 118, 32).has_point(p):
+		muted = not muted
+		if not muted:
+			play_sound("bounce")
+		return
 	if state != "play":
 		if not falling_bubbles.is_empty():
 			return
@@ -116,6 +211,7 @@ func press(p: Vector2) -> void:
 		return
 	if p.x < LEFT - 30 or p.x > RIGHT + 30 or p.y > LAUNCH.y - 8:
 		return
+	timer_started = true
 	aiming = true
 	set_aim(p)
 
@@ -128,6 +224,7 @@ func release(p: Vector2) -> void:
 	shots_fired += 1
 	shot_pos = LAUNCH
 	shot_vel = aim * SPEED
+	play_sound("shoot")
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -202,6 +299,7 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 		board.erase(cell)
 		return
 	var tint: Color = COLORS[color_index]
+	add_ring(p, tint, 23.0)
 	for i in range(6):
 		var angle: float = TAU * i / 6.0
 		burst.append({"p": p, "v": Vector2.from_angle(angle) * (55.0 + i * 9.0), "t": 0.48, "c": tint})
@@ -213,6 +311,12 @@ func resolve(cell: Vector2i) -> int:
 	if cluster.size() < 3:
 		return 0
 	var popped: int = cluster.size()
+	var pop_center: Vector2 = Vector2.ZERO
+	for n in cluster:
+		pop_center += center(n)
+	pop_center /= float(popped)
+	play_sound("pop", clampf(1.0 + float(popped - 3) * 0.04, 1.0, 1.4))
+	add_score_fx(pop_center, "+%d" % (popped * 10), Color("#fff0a0"))
 	for n in cluster:
 		erase_bubble(n, false)
 	var top: Array[Vector2i] = []
@@ -221,10 +325,15 @@ func resolve(cell: Vector2i) -> int:
 			top.append(n)
 	var supported: Dictionary = connected(top)
 	var dropped: int = 0
+	var drop_center: Vector2 = Vector2.ZERO
 	for n in board.keys():
 		if not supported.has(n):
+			drop_center += center(n)
 			erase_bubble(n, true)
 			dropped += 1
+	if dropped > 0:
+		play_sound("drop")
+		add_score_fx(drop_center / float(dropped) + Vector2(0, 14), "DROP +%d" % (dropped * 20), Color("#75df91"))
 	score += popped * 10 + dropped * 20
 	notice = "POP +%d" % (popped * 10)
 	drop_notice = "DROP +%d" % (dropped * 20) if dropped > 0 else ""
@@ -238,14 +347,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		state = "lose"
 		return
 	board[cell] = loaded
-	if resolve(cell) == 0:
-		misses += 1
-		if misses >= maxi(3, 6 - int(level / 2)):
-			misses = 0
-			depth += DY
-			notice = "CEILING DOWN!"
-			drop_notice = ""
-			notice_time = 1.1
+	resolve(cell)
 	if board.is_empty():
 		state = "clear"
 		score += 100 * level
@@ -258,6 +360,8 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 	next_color = pick_color()
 
 func _physics_process(delta: float) -> void:
+	update_ceiling(delta)
+	ceiling_flash = maxf(0.0, ceiling_flash - delta)
 	if flying:
 		var steps: int = maxi(1, ceili(SPEED * delta / 3.0))
 		for i in range(steps):
@@ -265,9 +369,13 @@ func _physics_process(delta: float) -> void:
 			if shot_pos.x < LEFT + R:
 				shot_pos.x = 2.0 * (LEFT + R) - shot_pos.x
 				shot_vel.x = absf(shot_vel.x)
+				play_sound("bounce")
+				add_ring(shot_pos, Color("#a9dbff"), 18.0)
 			elif shot_pos.x > RIGHT - R:
 				shot_pos.x = 2.0 * (RIGHT - R) - shot_pos.x
 				shot_vel.x = -absf(shot_vel.x)
+				play_sound("bounce")
+				add_ring(shot_pos, Color("#a9dbff"), 18.0)
 			var hit: Vector2i = hit_at(shot_pos)
 			if hit.x >= 0 or shot_pos.y <= TOP + depth:
 				attach(shot_pos, hit)
@@ -286,6 +394,15 @@ func _physics_process(delta: float) -> void:
 		b["p"] += b["v"] * delta
 		if b["p"].y - R > 360:
 			falling_bubbles.remove_at(i)
+	for i in range(rings.size() - 1, -1, -1):
+		rings[i]["t"] -= delta
+		if rings[i]["t"] <= 0.0:
+			rings.remove_at(i)
+	for i in range(score_fx.size() - 1, -1, -1):
+		score_fx[i]["t"] -= delta
+		score_fx[i]["p"] += Vector2(0, -32) * delta
+		if score_fx[i]["t"] <= 0.0:
+			score_fx.remove_at(i)
 	notice_time = maxf(0, notice_time - delta)
 	queue_redraw()
 
@@ -337,16 +454,21 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), BG)
 	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#080f21"))
 	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#52658a"), false, 2)
-	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP + depth - R - 29), Color("#334463"))
+	var urgent: bool = timer_started and countdown <= 3.0
+	var ceiling_color: Color = Color("#a44b4c") if urgent or ceiling_flash > 0.0 else Color("#334463")
+	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP + depth - R - 29), ceiling_color)
+	draw_line(Vector2(LEFT, TOP + depth - R), Vector2(RIGHT, TOP + depth - R), Color("#ffb45c") if urgent or ceiling_flash > 0.0 else Color("#738ab5"), 3.0)
 	draw_line(Vector2(LEFT, LIMIT), Vector2(RIGHT, LIMIT), Color("#f66e8180"), 1.0)
 	label_at(Vector2(20, 33), "BUBBLE", 24)
 	label_at(Vector2(20, 57), "FORGE", 24, Color("#f9ca55"))
 	label_at(Vector2(20, 103), "SCORE", 12, Color("#a6b3d1"))
 	label_at(Vector2(20, 128), str(score), 25)
 	label_at(Vector2(20, 170), "LEVEL  %02d" % level, 15)
-	label_at(Vector2(20, 205), "MISS LIMIT", 11, Color("#a6b3d1"))
-	for i in range(maxi(3, 6 - int(level / 2))):
-		draw_circle(Vector2(25 + i * 18, 220), 5, Color("#f9ca55") if i < misses else Color("#34435e"), true, -1, true)
+	label_at(Vector2(20, 205), "CEILING IN", 11, Color("#a6b3d1"))
+	var timer_color: Color = Color("#ff796d") if urgent else Color("#f9ca55")
+	label_at(Vector2(20, 231), "%02ds" % ceili(countdown), 24, timer_color)
+	draw_rect(Rect2(20, 240, 108, 5), Color("#34435e"))
+	draw_rect(Rect2(20, 240, 108 * clampf(countdown / interval(), 0.0, 1.0), 5), timer_color)
 	label_at(Vector2(18, 284), "Drag to aim", 13)
 	label_at(Vector2(18, 302), "Release to fire", 13)
 	label_at(Vector2(18, 320), "Match 3+", 13, Color("#75df91"))
@@ -361,9 +483,10 @@ func _draw() -> void:
 			bubble(shot_pos, loaded)
 		draw_arc(LAUNCH, 22, 0, PI, 24, Color("#52658a"), 3, true)
 	label_at(Vector2(522, 65), "NEXT", 13)
-	label_at(Vector2(510, 202), "Touches %d" % touch_count, 12)
-	label_at(Vector2(510, 220), "Shots %d" % shots_fired, 12)
-	label_at(Vector2(510, 238), "FPS %d" % Engine.get_frames_per_second(), 12)
+	if urgent:
+		label_at(Vector2(510, 211), "HURRY!", 19, Color("#ff796d"))
+	draw_rect(Rect2(507, 240, 118, 32), Color("#263756"))
+	label_at(Vector2(516, 261), "SOUND OFF" if muted else "SOUND ON", 13)
 	bubble(Vector2(548, 91), next_color, 16)
 	draw_rect(Rect2(507, 280, 118, 68), Color("#263756"))
 	draw_rect(Rect2(507, 280, 118, 68), Color("#60769b"), false, 1)
@@ -376,9 +499,27 @@ func _draw() -> void:
 	for b in burst:
 		var tint: Color = b["c"]
 		tint.a = clampf(float(b["t"]) / 0.48, 0, 1)
-		draw_circle(b["p"], 2.5 * tint.a, tint, true, -1, true)
+		var p: Vector2 = b["p"]
+		var size: float = 2.8 * tint.a
+		draw_rect(Rect2(p - Vector2.ONE * size, Vector2.ONE * size * 2.0), tint)
+	for ring in rings:
+		var tint: Color = ring["c"]
+		var life: float = clampf(float(ring["t"]) / 0.38, 0.0, 1.0)
+		tint.a = life * 0.85
+		draw_arc(ring["p"], lerpf(float(ring["size"]), 5.0, life), 0, TAU, 16, tint, 2.0)
 	for b in falling_bubbles:
-		bubble(b["p"], int(b["color"]))
+		var p: Vector2 = b["p"]
+		var tint: Color = COLORS[int(b["color"])]
+		tint.a = 0.28
+		draw_line(p - Vector2(0, 18), p - Vector2(0, 5), tint, 5.0)
+		bubble(p, int(b["color"]))
+	for fx in score_fx:
+		var tint: Color = fx["c"]
+		tint.a = minf(1.0, float(fx["t"]) * 3.0)
+		var p: Vector2 = fx["p"]
+		p.x = clampf(p.x - 24, LEFT + 3, RIGHT - 84)
+		label_at(p + Vector2(1, 1), fx["text"], 17, Color(0.0, 0.0, 0.0, tint.a))
+		label_at(p, fx["text"], 17, tint)
 	if state != "play" and falling_bubbles.is_empty():
 		draw_rect(Rect2(155, 110, 330, 140), Color("#111a30ef"))
 		draw_rect(Rect2(155, 110, 330, 140), Color("#60769b"), false, 2)
@@ -445,6 +586,27 @@ func run_self_test() -> void:
 		if not flying:
 			break
 	success = success and not flying and state == "clear" and score == 130
+	# Time pressure starts on first valid aim, pauses during level end,
+	# and queues descent until an in-flight shot settles.
+	start_level()
+	board.clear()
+	board[Vector2i(0, 0)] = 0
+	update_ceiling(30.0)
+	success = success and depth == 0.0 and countdown == interval()
+	timer_started = true
+	countdown = 0.1
+	flying = true
+	update_ceiling(0.2)
+	success = success and countdown == 0.0 and descent_target == 0.0
+	flying = false
+	update_ceiling(0.2)
+	update_ceiling(0.2)
+	success = success and is_equal_approx(depth, DY) and countdown > 0.0
+	state = "clear"
+	var saved_countdown: float = countdown
+	update_ceiling(5.0)
+	success = success and countdown == saved_countdown
+	success = success and sounds.size() == 6 and voices.size() == 6
 	print("BUBBLE_FORGE_TOUCH_TEST: ", "PASS" if success else "FAIL")
 	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
 	get_tree().quit(0 if success else 1)
