@@ -9,6 +9,7 @@ const LIMIT: float = 291.0
 const LAUNCH := Vector2(320, 327)
 const SPEED: float = 520.0
 const COLORS = [Color("#f65a78"), Color("#48c9f2"), Color("#f9ca55"), Color("#75df91"), Color("#b58aff"), Color("#ff995b")]
+const STONE: int = 6
 const BG := Color("#10182d")
 var board: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -62,6 +63,7 @@ func _ready() -> void:
 const AUDIO_RATE: int = 44100
 var sound_serial: int = 0
 var voice_priority: Array[int] = []
+var voice_keys: Array[String] = []
 
 func soft_pulse(t: float, duration: float, attack: float, decay: float) -> float:
 	if t < 0.0 or t >= duration:
@@ -90,15 +92,16 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 		match key:
 			"pop":
 				# Rounded, wet transient and a tiny air release, not a buzzer.
-				v = 0.52 * chirp(t, 710.0 * scale, 235.0 * scale, 0.075) * soft_pulse(t, 0.075, 0.002, 0.019)
-				v += 0.28 * air * soft_pulse(t, 0.055, 0.0015, 0.010)
-				v += 0.17 * sin(TAU * 185.0 * scale * t) * soft_pulse(t, 0.10, 0.004, 0.032)
+				v = 0.58 * chirp(t, 970.0 * scale, 290.0 * scale, 0.052) * soft_pulse(t, 0.052, 0.0008, 0.012)
+				v += 0.54 * air * soft_pulse(t, 0.043, 0.0008, 0.008)
+				v += 0.13 * sin(TAU * 205.0 * scale * t) * soft_pulse(t, 0.075, 0.003, 0.022)
 			"bounce":
-				v = 0.42 * chirp(t, 520.0 * scale, 290.0 * scale, 0.08) * soft_pulse(t, 0.08, 0.003, 0.022)
+				v = 0.37 * chirp(t, 390.0 * scale, 175.0 * scale, 0.065) * soft_pulse(t, 0.065, 0.002, 0.018)
+				v += 0.32 * air * soft_pulse(t, 0.035, 0.001, 0.009)
 				v += 0.10 * sin(TAU * 920.0 * scale * t) * soft_pulse(t, 0.04, 0.002, 0.009)
 			"shoot":
-				v = 0.26 * chirp(t, 250.0, 620.0, 0.12) * soft_pulse(t, 0.12, 0.009, 0.035)
-				v += 0.20 * air * soft_pulse(t, 0.12, 0.006, 0.036)
+				v = 0.22 * chirp(t, 220.0, 480.0, 0.09) * soft_pulse(t, 0.09, 0.003, 0.022)
+				v += 0.45 * air * soft_pulse(t, 0.10, 0.002, 0.025)
 			"drop":
 				for n in range(3):
 					var u: float = t - float(n) * 0.068
@@ -113,7 +116,7 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 			"ceiling":
 				v = 0.40 * chirp(t, 165.0, 75.0, 0.19) * soft_pulse(t, 0.24, 0.007, 0.055)
 				v += 0.22 * mid_noise * soft_pulse(t, 0.18, 0.004, 0.04)
-		var fade: float = smoothstep(0.0, 0.002, t) * smoothstep(0.0, 0.014, duration - t)
+		var fade: float = smoothstep(0.0, 0.0008, t) * smoothstep(0.0, 0.014, duration - t)
 		data.encode_s16(i * 2, int(clampf(v * fade, -0.80, 0.80) * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
@@ -133,41 +136,53 @@ func make_sounds() -> void:
 				AudioServer.register_stream_as_sample(sample)
 			variants.append(sample)
 		sounds[key] = variants
-	for i in range(8):
-		var player := AudioStreamPlayer.new()
-		player.volume_db = -12.0
-		if OS.has_feature("web"):
-			player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
-		add_child(player)
-		voices.append(player)
-		voice_priority.append(0)
+	# Each voice owns a preassigned sample; no stream allocation or swap on a shot.
+	for key in sounds:
+		for sample in sounds[key]:
+			for i in range(2):
+				var player := AudioStreamPlayer.new()
+				player.volume_db = -12.0
+				player.stream = sample
+				if OS.has_feature("web"):
+					player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+				add_child(player)
+				voices.append(player)
+				voice_keys.append(key)
+				voice_priority.append(0)
 
 func play_sound(key: String, pitch: float = 1.0) -> void:
 	if muted or testing or voices.is_empty() or not sounds.has(key):
 		return
-	var priority: int = 3 if key == "drop" or key == "pop" else (2 if key == "warning" or key == "ceiling" else 1)
 	var slot: int = -1
-	for i in range(voices.size()):
-		if not voices[i].playing:
+	# Rotate variants while keeping independent voices for overlapping effects.
+	for offset in range(voices.size()):
+		var i: int = (sound_serial + offset) % voices.size()
+		if voice_keys[i] == key and not voices[i].playing:
 			slot = i
 			break
-	# Quiet routine effects never interrupt a pop or combo chime.
-	if slot < 0:
-		for i in range(voices.size()):
-			if voice_priority[i] < priority:
-				slot = i
-				break
 	if slot < 0:
 		return
-	var variants: Array = sounds[key]
+	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
-	voice_priority[slot] = priority
-	player.stop()
-	player.stream = variants[sound_serial % variants.size()]
-	sound_serial += 1
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
-	player.volume_db = -16.0 if key == "bounce" or key == "shoot" else -12.0
+	player.volume_db = -13.0 if key == "bounce" or key == "shoot" else -9.0
 	player.play()
+
+func palette_size() -> int:
+	return mini(5 + int((level - 1) / 2.0), COLORS.size())
+
+func place_stones(y: int, count: int) -> void:
+	# Keep stones away from the side walls and from one another.
+	var candidates: Array[int] = []
+	for x in range(1, row_width(y) - 1):
+		candidates.append(x)
+	for i in range(count):
+		if candidates.is_empty():
+			break
+		var x: int = candidates[rng.randi_range(0, candidates.size() - 1)]
+		board[Vector2i(x, y)] = STONE
+		for nearby in [x - 1, x, x + 1]:
+			candidates.erase(nearby)
 
 func interval() -> float:
 	return maxf(10.0, 25.0 - float(level - 1) * 2.0)
@@ -198,12 +213,14 @@ func insert_row() -> void:
 		shifted[cell + Vector2i(0, 1)] = board[cell]
 	board = shifted
 	row_parity = 1 - row_parity
-	var palette: int = mini(3 + int((level - 1) / 2.0), COLORS.size())
+	var palette: int = palette_size()
 	var color_index: int = rng.randi_range(0, palette - 1)
 	for x in range(row_width(0)):
 		if x % 2 == 0:
 			color_index = rng.randi_range(0, palette - 1)
 		board[Vector2i(x, 0)] = color_index
+	# Mixed incoming rows descend with solid obstacles, not just bubbles.
+	place_stones(0, 1 if level < 3 else 2)
 	depth = -DY
 	rows_added += 1
 	ceiling_flash = 0.55
@@ -270,13 +287,15 @@ func start_level() -> void:
 	aim = Vector2.UP
 	notice = "LEVEL %d" % level
 	notice_time = 1.5
-	var palette: int = mini(3 + (level - 1) / 2, COLORS.size())
+	var palette: int = palette_size()
 	var rows: int = mini(4 + level, 9)
 	for y in range(rows):
 		for x in range(row_width(y)):
 			# Small clusters provide deliberate bank-shot and combo opportunities.
 			var c: int = (int(x / 2) + int(y / 2) + rng.randi_range(0, 1)) % palette
 			board[Vector2i(x, y)] = c
+	place_stones(1, 2)
+	place_stones(3, 1 if level < 3 else 2)
 	loaded = pick_color()
 	next_color = pick_color()
 	queue_redraw()
@@ -284,7 +303,7 @@ func start_level() -> void:
 func pick_color() -> int:
 	var available: Array[int] = []
 	for c in board.values():
-		if not available.has(int(c)):
+		if int(c) >= 0 and int(c) < COLORS.size() and not available.has(int(c)):
 			available.append(int(c))
 	if available.is_empty():
 		return 0
@@ -420,7 +439,7 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 		falling_bubbles.append({"p": p, "v": Vector2(0, 35), "color": color_index})
 		board.erase(cell)
 		return
-	var tint: Color = COLORS[color_index]
+	var tint: Color = piece_tint(color_index)
 	add_ring(p, tint, 23.0)
 	for i in range(6):
 		var angle: float = TAU * i / 6.0
@@ -428,6 +447,8 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 	board.erase(cell)
 
 func resolve(cell: Vector2i) -> int:
+	if int(board.get(cell, STONE)) == STONE:
+		return 0
 	var seeds: Array[Vector2i] = [cell]
 	var cluster: Dictionary = connected(seeds, int(board[cell]))
 	if cluster.size() < 3:
@@ -439,17 +460,38 @@ func resolve(cell: Vector2i) -> int:
 	pop_center /= float(popped)
 	play_sound("pop", clampf(1.0 + float(popped - 3) * 0.04, 1.0, 1.4))
 	add_score_fx(pop_center, "+%d" % (popped * 10), Color("#fff0a0"))
+	var cracked: Dictionary = {}
+	for n in cluster:
+		for adjacent in neighbors(n):
+			if board.get(adjacent, -1) == STONE:
+				cracked[adjacent] = true
 	for n in cluster:
 		erase_bubble(n, false)
+	# A match next to a stone dislodges it; otherwise it blocks shots.
+	for n in cracked:
+		erase_bubble(n, true)
 	var top: Array[Vector2i] = []
 	for n in board:
 		if n.y == 0:
 			top.append(n)
 	var supported: Dictionary = connected(top)
-	var dropped: int = 0
+	var dropped: int = cracked.size()
 	var drop_center: Vector2 = Vector2.ZERO
+	for n in cracked:
+		drop_center += center(n)
 	for n in board.keys():
 		if not supported.has(n):
+			drop_center += center(n)
+			erase_bubble(n, true)
+			dropped += 1
+	# Never leave an unwinnable board containing only ceiling stones.
+	var has_colors: bool = false
+	for value in board.values():
+		if int(value) != STONE:
+			has_colors = true
+			break
+	if not has_colors:
+		for n in board.keys():
 			drop_center += center(n)
 			erase_bubble(n, true)
 			dropped += 1
@@ -546,7 +588,17 @@ func make_bubble_textures() -> void:
 				img.set_pixel(x, y, col)
 		bubble_textures.append(ImageTexture.create_from_image(img))
 
+func piece_tint(c: int) -> Color:
+	return Color("#a9b6c5") if c == STONE else COLORS[c]
+
 func bubble(p: Vector2, c: int, radius: float = R - 0.5) -> void:
+	if c == STONE:
+		var q := Vector2.ONE * radius
+		draw_rect(Rect2(p - q, q * 2.0), Color("#536071"))
+		draw_rect(Rect2(p - q + Vector2(2, 2), q * 2.0 - Vector2(4, 4)), Color("#a9b6c5"), false, 2.0)
+		draw_line(p + Vector2(-6, -8), p + Vector2(2, 1), Color("#323d4b"), 2.0)
+		draw_line(p + Vector2(2, 1), p + Vector2(-3, 7), Color("#323d4b"), 2.0)
+		return
 	if c >= 0 and c < bubble_textures.size():
 		var size := Vector2.ONE * (radius * 2.15)
 		draw_texture_rect(bubble_textures[c], Rect2(p - size / 2.0, size), false)
@@ -592,6 +644,7 @@ func _draw() -> void:
 	label_at(Vector2(18, 284), "Drag to aim", 13)
 	label_at(Vector2(18, 302), "Release to fire", 13)
 	label_at(Vector2(18, 320), "Match 3+", 13, Color("#75df91"))
+	label_at(Vector2(18, 338), "Pop by stones", 12, Color("#a9b6c5"))
 	for cell in board:
 		var p: Vector2 = center(cell)
 		bubble(p, int(board[cell]))
@@ -632,7 +685,7 @@ func _draw() -> void:
 		draw_arc(ring["p"], lerpf(float(ring["size"]), 5.0, life), 0, TAU, 16, tint, 2.0)
 	for b in falling_bubbles:
 		var p: Vector2 = b["p"]
-		var tint: Color = COLORS[int(b["color"])]
+		var tint: Color = piece_tint(int(b["color"]))
 		tint.a = 0.28
 		draw_line(p - Vector2(0, 18), p - Vector2(0, 5), tint, 5.0)
 		bubble(p, int(b["color"]))
@@ -768,7 +821,28 @@ func run_self_test() -> void:
 	var saved_countdown: float = countdown
 	update_ceiling(5.0)
 	success = success and countdown == saved_countdown
-	success = success and sounds.size() == 6 and voices.size() == 8 and voice_priority.size() == 8
+	# New challenge: stones never enter the launcher, and adjacent matches
+	# dislodge stones as visible falling pieces instead of matching them.
+	level = 1
+	start_level()
+	success = success and palette_size() == 5 and board.values().count(STONE) == 3
+	level = 3
+	success = success and palette_size() == 6
+	for i in range(100):
+		success = success and pick_color() < COLORS.size()
+	board.clear()
+	falling_bubbles.clear()
+	depth = 0.0
+	score = 0
+	board[Vector2i(0, 0)] = 0
+	board[Vector2i(1, 0)] = 0
+	board[Vector2i(0, 1)] = 0
+	board[Vector2i(1, 1)] = STONE
+	board[Vector2i(10, 0)] = STONE
+	success = success and resolve(Vector2i(1, 1)) == 0
+	success = success and resolve(Vector2i(0, 1)) == 5 and board.is_empty() and score == 70
+	success = success and falling_bubbles.size() == 2 and int(falling_bubbles[0]["color"]) == STONE
+	success = success and sounds.size() == 6 and voices.size() == 20 and voice_keys.size() == 20
 	for key in sounds:
 		var variants: Array = sounds[key]
 		success = success and variants.size() == (3 if key == "pop" or key == "bounce" else 1)
