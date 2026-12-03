@@ -34,7 +34,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v ffmpeg >/dev/null && command -v 7z >/dev/null && command -v python3 >/dev/null || (apt-get update && apt-get install -y ffmpeg p7zip-full python3)
+          for dep in ffmpeg 7z python3 curl unzip; do
+            if ! command -v "$dep" >/dev/null; then
+              apt-get update && apt-get install -y --no-install-recommends ffmpeg p7zip-full python3 curl unzip ca-certificates
+              break
+            fi
+          done
+          for dep in ffmpeg 7z python3 curl unzip; do command -v "$dep"; done
           python3 - <<'PY'
           import array, pathlib, re, subprocess, tempfile, wave, sys, math
           from urllib.parse import urljoin
