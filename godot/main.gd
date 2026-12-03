@@ -44,7 +44,6 @@ var rings: Array[Dictionary] = []
 var score_fx: Array[Dictionary] = []
 var sounds: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
-var voice_index: int = 0
 var muted: bool = false
 var testing: bool = false
 
@@ -58,39 +57,109 @@ func _ready() -> void:
 		run_self_test()
 
 # Short original synthesized arcade effects, baked once into PCM samples.
+# Original, band-limited arcade Foley. Bake once; never synthesize on touch.
+const AUDIO_RATE: int = 44100
+var sound_serial: int = 0
+var voice_priority: Array[int] = []
+
+func soft_pulse(t: float, duration: float, attack: float, decay: float) -> float:
+	if t < 0.0 or t >= duration:
+		return 0.0
+	return smoothstep(0.0, attack, t) * exp(-t / decay) * smoothstep(0.0, 0.012, duration - t)
+
+func chirp(t: float, start_hz: float, end_hz: float, duration: float) -> float:
+	return sin(TAU * (start_hz * t + (end_hz - start_hz) * t * t / (2.0 * duration)))
+
+func make_effect(key: String, duration: float, variation: int = 0) -> AudioStreamWAV:
+	var count: int = int(duration * AUDIO_RATE)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var random := RandomNumberGenerator.new()
+	random.seed = 821 + variation * 97 + key.length() * 31
+	var low_noise: float = 0.0
+	var mid_noise: float = 0.0
+	var scale: float = 1.0 + float(variation - 1) * 0.055
+	for i in range(count):
+		var t: float = float(i) / AUDIO_RATE
+		var white: float = random.randf_range(-1.0, 1.0)
+		low_noise = lerpf(low_noise, white, 0.23)
+		mid_noise = lerpf(mid_noise, white, 0.065)
+		var air: float = low_noise - mid_noise
+		var v: float = 0.0
+		match key:
+			"pop":
+				# Rounded, wet transient and a tiny air release, not a buzzer.
+				v = 0.52 * chirp(t, 710.0 * scale, 235.0 * scale, 0.075) * soft_pulse(t, 0.075, 0.002, 0.019)
+				v += 0.28 * air * soft_pulse(t, 0.055, 0.0015, 0.010)
+				v += 0.17 * sin(TAU * 185.0 * scale * t) * soft_pulse(t, 0.10, 0.004, 0.032)
+			"bounce":
+				v = 0.42 * chirp(t, 520.0 * scale, 290.0 * scale, 0.08) * soft_pulse(t, 0.08, 0.003, 0.022)
+				v += 0.10 * sin(TAU * 920.0 * scale * t) * soft_pulse(t, 0.04, 0.002, 0.009)
+			"shoot":
+				v = 0.26 * chirp(t, 250.0, 620.0, 0.12) * soft_pulse(t, 0.12, 0.009, 0.035)
+				v += 0.20 * air * soft_pulse(t, 0.12, 0.006, 0.036)
+			"drop":
+				for n in range(3):
+					var u: float = t - float(n) * 0.068
+					if u >= 0.0:
+						var hz: float = [523.25, 659.25, 783.99][n]
+						v += (sin(TAU * hz * u) + 0.14 * sin(TAU * hz * 2.0 * u)) * 0.30 * soft_pulse(u, 0.24, 0.008, 0.075)
+			"warning":
+				v = 0.25 * sin(TAU * 740.0 * t) * soft_pulse(t, 0.12, 0.008, 0.04)
+				var u: float = t - 0.15
+				if u >= 0.0:
+					v += 0.25 * sin(TAU * 740.0 * u) * soft_pulse(u, 0.12, 0.008, 0.04)
+			"ceiling":
+				v = 0.40 * chirp(t, 165.0, 75.0, 0.19) * soft_pulse(t, 0.24, 0.007, 0.055)
+				v += 0.22 * mid_noise * soft_pulse(t, 0.18, 0.004, 0.04)
+		var fade: float = smoothstep(0.0, 0.002, t) * smoothstep(0.0, 0.014, duration - t)
+		data.encode_s16(i * 2, int(clampf(v * fade, -0.80, 0.80) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = AUDIO_RATE
+	stream.data = data
+	return stream
+
 func make_sounds() -> void:
-	for spec in [["pop", 0.12, 850.0, 160.0, 0.42], ["bounce", 0.09, 480.0, 260.0, 0.0], ["drop", 0.35, 660.0, 125.0, 0.10], ["shoot", 0.09, 270.0, 640.0, 0.05], ["warning", 0.15, 800.0, 800.0, 0.0], ["ceiling", 0.30, 140.0, 65.0, 0.18]]:
+	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.15], ["warning", 0.29], ["ceiling", 0.27]]:
+		var key: String = spec[0]
 		var duration: float = spec[1]
-		var count: int = int(duration * 22050)
-		var data := PackedByteArray()
-		data.resize(count * 2)
-		var phase: float = 0.0
-		for i in range(count):
-			var t: float = float(i) / float(count)
-			phase += TAU * lerpf(float(spec[2]), float(spec[3]), t) / 22050.0
-			var env: float = minf(1.0, t * 45.0) * pow(1.0 - t, 2.0)
-			var noise: float = sin(float(i) * 78.233) * 0.5
-			var sample: float = (sin(phase) * 0.75 + sin(phase * 2.0) * 0.15 + noise * float(spec[4])) * env
-			data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 25000))
-		var stream := AudioStreamWAV.new()
-		stream.format = AudioStreamWAV.FORMAT_16_BITS
-		stream.mix_rate = 22050
-		stream.data = data
-		sounds[spec[0]] = stream
-	for i in range(6):
+		var variants: Array[AudioStreamWAV] = []
+		for i in range(3 if key == "pop" or key == "bounce" else 1):
+			variants.append(make_effect(key, duration, i))
+		sounds[key] = variants
+	for i in range(8):
 		var player := AudioStreamPlayer.new()
-		player.volume_db = -10.0
+		player.volume_db = -12.0
 		add_child(player)
 		voices.append(player)
+		voice_priority.append(0)
 
 func play_sound(key: String, pitch: float = 1.0) -> void:
 	if muted or testing or voices.is_empty() or not sounds.has(key):
 		return
-	var player: AudioStreamPlayer = voices[voice_index]
-	voice_index = (voice_index + 1) % voices.size()
+	var priority: int = 3 if key == "drop" or key == "pop" else (2 if key == "warning" or key == "ceiling" else 1)
+	var slot: int = -1
+	for i in range(voices.size()):
+		if not voices[i].playing:
+			slot = i
+			break
+	# Quiet routine effects never interrupt a pop or combo chime.
+	if slot < 0:
+		for i in range(voices.size()):
+			if voice_priority[i] < priority:
+				slot = i
+				break
+	if slot < 0:
+		return
+	var variants: Array = sounds[key]
+	var player: AudioStreamPlayer = voices[slot]
+	voice_priority[slot] = priority
 	player.stop()
-	player.stream = sounds[key]
-	player.pitch_scale = pitch
+	player.stream = variants[sound_serial % variants.size()]
+	sound_serial += 1
+	player.pitch_scale = clampf(pitch, 0.95, 1.14)
+	player.volume_db = -16.0 if key == "bounce" or key == "shoot" else -12.0
 	player.play()
 
 func interval() -> float:
@@ -224,6 +293,9 @@ func set_aim(p: Vector2) -> void:
 func press(p: Vector2) -> void:
 	if Rect2(507, 240, 118, 32).has_point(p):
 		muted = not muted
+		if muted:
+			for player in voices:
+				player.stop()
 		if not muted:
 			play_sound("bounce")
 		return
@@ -661,7 +733,17 @@ func run_self_test() -> void:
 	var saved_countdown: float = countdown
 	update_ceiling(5.0)
 	success = success and countdown == saved_countdown
-	success = success and sounds.size() == 6 and voices.size() == 6
+	success = success and sounds.size() == 6 and voices.size() == 8 and voice_priority.size() == 8
+	for key in sounds:
+		var variants: Array = sounds[key]
+		success = success and variants.size() == (3 if key == "pop" or key == "bounce" else 1)
+		for stream in variants:
+			var pcm: PackedByteArray = stream.data
+			success = success and stream.mix_rate == AUDIO_RATE and pcm.size() > 1000 and pcm.decode_s16(0) == 0
+			var peak: int = 0
+			for i in range(0, pcm.size(), 2):
+				peak = maxi(peak, absi(pcm.decode_s16(i)))
+			success = success and peak > 500 and peak < 28000 and absi(pcm.decode_s16(pcm.size() - 2)) < 20
 	print("BUBBLE_FORGE_TOUCH_TEST: ", "PASS" if success else "FAIL")
 	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
 	get_tree().quit(0 if success else 1)
