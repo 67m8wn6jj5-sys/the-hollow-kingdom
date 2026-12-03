@@ -1,18 +1,354 @@
 extends Node2D
-var hero := Vector2(320,180)
-var target := Vector2(320,180)
-func _input(event):
- if event is InputEventScreenTouch and event.pressed:
-  target = event.position
- elif event is InputEventScreenDrag:
-  target = event.position
- elif event is InputEventMouseButton and event.pressed:
-  target = event.position
-func _process(delta):
- hero = hero.move_toward(target, 150 * delta)
- queue_redraw()
-func _draw():
- draw_rect(Rect2(0,0,640,360), Color("#24382d"))
- draw_rect(Rect2(16,16,608,328), Color("#52634b"), false, 3)
- draw_circle(hero, 12, Color("#a43c39"))
- draw_string(ThemeDB.fallback_font, Vector2(24,42), "Godot engine test - tap to move")
+# Original bubble shooter. Fixed hex lattice, deterministic collision stepping.
+const R: float = 12.0
+const DY: float = 20.7846097
+const LEFT: float = 152.0
+const RIGHT: float = 488.0
+const TOP: float = 47.0
+const LIMIT: float = 291.0
+const LAUNCH := Vector2(320, 327)
+const SPEED: float = 520.0
+const COLORS = [Color("#f65a78"), Color("#48c9f2"), Color("#f9ca55"), Color("#75df91"), Color("#b58aff"), Color("#ff995b")]
+const BG := Color("#10182d")
+var board: Dictionary = {}
+var rng := RandomNumberGenerator.new()
+var level: int = 1
+var score: int = 0
+var misses: int = 0
+var depth: float = 0.0
+var loaded: int = 0
+var next_color: int = 1
+var aiming: bool = false
+var touch_seen: bool = false
+var aim := Vector2(0, -1)
+var flying: bool = false
+var shot_pos := Vector2.ZERO
+var shot_vel := Vector2.ZERO
+var state: String = "play"
+var burst: Array[Dictionary] = []
+var notice: String = ""
+var notice_time: float = 0.0
+
+func _ready() -> void:
+	rng.randomize()
+	start_level()
+	if "--self-test" in OS.get_cmdline_user_args():
+		run_self_test()
+
+func center(cell: Vector2i) -> Vector2:
+	return Vector2(LEFT + R + cell.x * R * 2.0 + (cell.y % 2) * R, TOP + depth + cell.y * DY)
+
+func valid(cell: Vector2i) -> bool:
+	return cell.y >= 0 and cell.y < 16 and cell.x >= 0 and cell.x < 14 - cell.y % 2
+
+func neighbors(cell: Vector2i) -> Array[Vector2i]:
+	var offset: int = cell.y % 2
+	var result: Array[Vector2i] = []
+	for n in [cell + Vector2i(-1, 0), cell + Vector2i(1, 0), cell + Vector2i(offset - 1, -1), cell + Vector2i(offset, -1), cell + Vector2i(offset - 1, 1), cell + Vector2i(offset, 1)]:
+		if valid(n):
+			result.append(n)
+	return result
+
+func start_level() -> void:
+	board.clear()
+	burst.clear()
+	depth = 0
+	misses = 0
+	state = "play"
+	flying = false
+	aiming = false
+	aim = Vector2.UP
+	notice = "LEVEL %d" % level
+	notice_time = 1.5
+	var palette: int = mini(3 + (level - 1) / 2, COLORS.size())
+	var rows: int = mini(4 + level, 9)
+	for y in range(rows):
+		for x in range(14 - y % 2):
+			# Small clusters provide deliberate bank-shot and combo opportunities.
+			var c: int = (int(x / 2) + int(y / 2) + rng.randi_range(0, 1)) % palette
+			board[Vector2i(x, y)] = c
+	loaded = pick_color()
+	next_color = pick_color()
+	queue_redraw()
+
+func pick_color() -> int:
+	var available: Array[int] = []
+	for c in board.values():
+		if not available.has(int(c)):
+			available.append(int(c))
+	if available.is_empty():
+		return 0
+	return available[rng.randi_range(0, available.size() - 1)]
+
+func set_aim(p: Vector2) -> void:
+	var d: Vector2 = p - LAUNCH
+	if d.length() < 8:
+		return
+	d.y = minf(d.y, -absf(d.x) * 0.25 - 1.0)
+	aim = d.normalized()
+
+func press(p: Vector2) -> void:
+	if state != "play":
+		if state == "clear":
+			level += 1
+		else:
+			level = 1
+			score = 0
+		start_level()
+		return
+	if flying:
+		return
+	if Rect2(507, 280, 118, 68).has_point(p):
+		var old: int = loaded
+		loaded = next_color
+		next_color = old
+		return
+	if p.x < LEFT - 30 or p.x > RIGHT + 30 or p.y > LAUNCH.y - 8:
+		return
+	aiming = true
+	set_aim(p)
+
+func release(p: Vector2) -> void:
+	if not aiming or flying or state != "play":
+		return
+	set_aim(p)
+	aiming = false
+	flying = true
+	shot_pos = LAUNCH
+	shot_vel = aim * SPEED
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		touch_seen = true
+		if event.index != 0:
+			return
+		if event.pressed:
+			press(event.position)
+		else:
+			release(event.position)
+	elif event is InputEventScreenDrag:
+		if event.index == 0 and aiming:
+			set_aim(event.position)
+	elif not touch_seen and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			press(event.position)
+		else:
+			release(event.position)
+	elif not touch_seen and event is InputEventMouseMotion and aiming:
+		set_aim(event.position)
+
+func hit_at(p: Vector2) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var distance: float = (R * 2.0 - 0.4) ** 2
+	for cell in board:
+		var d: float = p.distance_squared_to(center(cell))
+		if d <= distance:
+			best = cell
+			distance = d
+	return best
+
+func snap_cell(p: Vector2, hit: Vector2i) -> Vector2i:
+	var candidates: Array[Vector2i] = []
+	if hit.x >= 0:
+		candidates = neighbors(hit)
+	else:
+		for x in range(14):
+			candidates.append(Vector2i(x, 0))
+	var best := Vector2i(-1, -1)
+	var distance: float = INF
+	for cell in candidates:
+		if board.has(cell):
+			continue
+		var d: float = p.distance_squared_to(center(cell))
+		if d < distance:
+			best = cell
+			distance = d
+	return best
+
+func connected(seeds: Array[Vector2i], same_color: int = -1) -> Dictionary:
+	var seen: Dictionary = {}
+	var pending: Array[Vector2i] = seeds.duplicate()
+	while not pending.is_empty():
+		var cell: Vector2i = pending.pop_back()
+		if seen.has(cell) or not board.has(cell):
+			continue
+		if same_color >= 0 and int(board[cell]) != same_color:
+			continue
+		seen[cell] = true
+		for n in neighbors(cell):
+			if not seen.has(n):
+				pending.append(n)
+	return seen
+
+func erase_bubble(cell: Vector2i, dropped: bool) -> void:
+	var p: Vector2 = center(cell)
+	var tint: Color = COLORS[int(board[cell])]
+	for i in range(6):
+		var angle: float = TAU * i / 6.0
+		burst.append({"p": p, "v": Vector2.from_angle(angle) * (55.0 + i * 9.0) + (Vector2(0, 80) if dropped else Vector2.ZERO), "t": 0.48, "c": tint})
+	board.erase(cell)
+
+func resolve(cell: Vector2i) -> int:
+	var seeds: Array[Vector2i] = [cell]
+	var cluster: Dictionary = connected(seeds, int(board[cell]))
+	if cluster.size() < 3:
+		return 0
+	var popped: int = cluster.size()
+	for n in cluster:
+		erase_bubble(n, false)
+	var top: Array[Vector2i] = []
+	for n in board:
+		if n.y == 0:
+			top.append(n)
+	var supported: Dictionary = connected(top)
+	var dropped: int = 0
+	for n in board.keys():
+		if not supported.has(n):
+			erase_bubble(n, true)
+			dropped += 1
+	score += popped * 10 + dropped * 20
+	notice = "+%d%s" % [popped * 10 + dropped * 20, "  COMBO!" if dropped > 0 else ""]
+	notice_time = 1.1
+	return popped + dropped
+
+func attach(p: Vector2, hit: Vector2i) -> void:
+	flying = false
+	var cell: Vector2i = snap_cell(p, hit)
+	if cell.x < 0:
+		state = "lose"
+		return
+	board[cell] = loaded
+	if resolve(cell) == 0:
+		misses += 1
+		if misses >= maxi(3, 6 - int(level / 2)):
+			misses = 0
+			depth += DY
+			notice = "CEILING DOWN!"
+			notice_time = 1.1
+	if board.is_empty():
+		state = "clear"
+		score += 100 * level
+		return
+	for n in board:
+		if center(n).y + R >= LIMIT:
+			state = "lose"
+			return
+	loaded = next_color if board.values().has(next_color) else pick_color()
+	next_color = pick_color()
+
+func _physics_process(delta: float) -> void:
+	if flying:
+		var steps: int = maxi(1, ceili(SPEED * delta / 3.0))
+		for i in range(steps):
+			shot_pos += shot_vel * delta / steps
+			if shot_pos.x < LEFT + R:
+				shot_pos.x = 2.0 * (LEFT + R) - shot_pos.x
+				shot_vel.x = absf(shot_vel.x)
+			elif shot_pos.x > RIGHT - R:
+				shot_pos.x = 2.0 * (RIGHT - R) - shot_pos.x
+				shot_vel.x = -absf(shot_vel.x)
+			var hit: Vector2i = hit_at(shot_pos)
+			if hit.x >= 0 or shot_pos.y <= TOP + depth:
+				attach(shot_pos, hit)
+				break
+	for i in range(burst.size() - 1, -1, -1):
+		var b: Dictionary = burst[i]
+		b["t"] = float(b["t"]) - delta
+		if b["t"] <= 0:
+			burst.remove_at(i)
+		else:
+			b["p"] += b["v"] * delta
+			b["v"] += Vector2(0, 150) * delta
+	notice_time = maxf(0, notice_time - delta)
+	queue_redraw()
+
+func bubble(p: Vector2, c: int, radius: float = R - 0.5) -> void:
+	var tint: Color = COLORS[c]
+	draw_circle(p + Vector2(0, 1), radius + 0.8, Color("#090f20"), true, -1, true)
+	draw_circle(p, radius, tint.darkened(0.43), true, -1, true)
+	draw_circle(p + Vector2(-0.6, -1.0), radius * 0.88, tint, true, -1, true)
+	draw_circle(p + Vector2(-radius * 0.25, -radius * 0.30), radius * 0.32, tint.lightened(0.55), true, -1, true)
+	draw_circle(p + Vector2(-radius * 0.31, -radius * 0.39), radius * 0.13, Color("#ffffffd0"), true, -1, true)
+	draw_arc(p, radius * 0.83, 0.25, 1.6, 10, tint.darkened(0.22), 1.1, true)
+
+func label_at(p: Vector2, value: String, size: int = 14, tint: Color = Color("#e9edff")) -> void:
+	draw_string(ThemeDB.fallback_font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+
+func draw_guide() -> void:
+	var p: Vector2 = LAUNCH
+	var d: Vector2 = aim
+	for i in range(100):
+		p += d * 7.0
+		if p.x < LEFT + R:
+			p.x = 2 * (LEFT + R) - p.x
+			d.x = absf(d.x)
+		elif p.x > RIGHT - R:
+			p.x = 2 * (RIGHT - R) - p.x
+			d.x = -absf(d.x)
+		if p.y <= TOP + depth or hit_at(p).x >= 0:
+			break
+		if i % 2 == 0:
+			draw_circle(p, 1.8, Color("#e9edff85"), true, -1, true)
+
+func _draw() -> void:
+	draw_rect(Rect2(0, 0, 640, 360), BG)
+	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#080f21"))
+	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#52658a"), false, 2)
+	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP + depth - R - 29), Color("#334463"))
+	draw_line(Vector2(LEFT, LIMIT), Vector2(RIGHT, LIMIT), Color("#f66e8180"), 1.0)
+	label_at(Vector2(20, 33), "BUBBLE", 24)
+	label_at(Vector2(20, 57), "FORGE", 24, Color("#f9ca55"))
+	label_at(Vector2(20, 103), "SCORE", 12, Color("#a6b3d1"))
+	label_at(Vector2(20, 128), str(score), 25)
+	label_at(Vector2(20, 170), "LEVEL  %02d" % level, 15)
+	label_at(Vector2(20, 205), "MISS LIMIT", 11, Color("#a6b3d1"))
+	for i in range(maxi(3, 6 - int(level / 2))):
+		draw_circle(Vector2(25 + i * 18, 220), 5, Color("#f9ca55") if i < misses else Color("#34435e"), true, -1, true)
+	label_at(Vector2(18, 284), "Drag to aim", 13)
+	label_at(Vector2(18, 302), "Release to fire", 13)
+	label_at(Vector2(18, 320), "Match 3+", 13, Color("#75df91"))
+	for cell in board:
+		bubble(center(cell), int(board[cell]))
+	if state == "play":
+		if not flying:
+			draw_guide()
+			draw_line(LAUNCH, LAUNCH + aim * 24, Color("#acbce0"), 8, true)
+			bubble(LAUNCH, loaded)
+		else:
+			bubble(shot_pos, loaded)
+		draw_arc(LAUNCH, 22, 0, PI, 24, Color("#52658a"), 3, true)
+	label_at(Vector2(522, 65), "NEXT", 13)
+	bubble(Vector2(548, 91), next_color, 16)
+	draw_rect(Rect2(507, 280, 118, 68), Color("#263756"))
+	draw_rect(Rect2(507, 280, 118, 68), Color("#60769b"), false, 1)
+	label_at(Vector2(533, 310), "SWAP", 17)
+	label_at(Vector2(518, 330), "Current / next", 11)
+	if notice_time > 0 and state == "play":
+		label_at(Vector2(508, 152), notice, 13, Color("#f9ca55"))
+	for b in burst:
+		var tint: Color = b["c"]
+		tint.a = clampf(float(b["t"]) / 0.48, 0, 1)
+		draw_circle(b["p"], 2.5 * tint.a, tint, true, -1, true)
+	if state != "play":
+		draw_rect(Rect2(155, 110, 330, 140), Color("#111a30ef"))
+		draw_rect(Rect2(155, 110, 330, 140), Color("#60769b"), false, 2)
+		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, Color("#f9ca55"))
+		label_at(Vector2(223, 184), "Score: %d" % score, 18)
+		label_at(Vector2(204, 220), "Tap for next level" if state == "clear" else "Tap to try again", 16)
+
+func run_self_test() -> void:
+	board.clear()
+	depth = 0
+	score = 0
+	board[Vector2i(0, 0)] = 0
+	board[Vector2i(1, 0)] = 0
+	board[Vector2i(0, 1)] = 0
+	board[Vector2i(0, 2)] = 1
+	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50
+	board[Vector2i(0, 0)] = 1
+	board[Vector2i(1, 0)] = 1
+	success = success and resolve(Vector2i(1, 0)) == 0 and board.size() == 2
+	success = success and snap_cell(center(Vector2i(0, 1)), Vector2i(0, 0)) == Vector2i(0, 1)
+	success = success and neighbors(Vector2i(13, 0)).size() == 2
+	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
+	get_tree().quit(0 if success else 1)
