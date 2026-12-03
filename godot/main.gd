@@ -53,103 +53,32 @@ func _ready() -> void:
 	rng.randomize()
 	testing = "--self-test" in OS.get_cmdline_user_args()
 	make_sounds()
+	if voices.size() != 22:
+		push_error("Licensed sound bank failed to load")
+		get_tree().quit(1)
+		return
 	make_bubble_textures()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
 
-# Short original synthesized arcade effects, baked once into PCM samples.
-# Original, band-limited arcade Foley. Bake once; never synthesize on touch.
+# CC0 external sound effects prepared as short PCM assets during the build.
 const AUDIO_RATE: int = 44100
 var sound_serial: int = 0
 var voice_priority: Array[int] = []
 var voice_keys: Array[String] = []
 
-func soft_pulse(t: float, duration: float, attack: float, decay: float) -> float:
-	if t < 0.0 or t >= duration:
-		return 0.0
-	return smoothstep(0.0, attack, t) * exp(-t / decay) * smoothstep(0.0, 0.012, duration - t)
-
-func chirp(t: float, start_hz: float, end_hz: float, duration: float) -> float:
-	return sin(TAU * (start_hz * t + (end_hz - start_hz) * t * t / (2.0 * duration)))
-
-func make_effect(key: String, duration: float, variation: int = 0) -> AudioStreamWAV:
-	var count: int = int(duration * AUDIO_RATE)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var random := RandomNumberGenerator.new()
-	random.seed = 821 + variation * 97 + key.length() * 31
-	var low_noise: float = 0.0
-	var mid_noise: float = 0.0
-	var scale: float = 1.0 + float(variation - 1) * 0.055
-	for i in range(count):
-		var t: float = float(i) / AUDIO_RATE
-		var white: float = random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.23)
-		mid_noise = lerpf(mid_noise, white, 0.065)
-		var air: float = low_noise - mid_noise
-		var v: float = 0.0
-		match key:
-			"pop":
-				# Rounded, wet transient and a tiny air release, not a buzzer.
-				v = 0.58 * chirp(t, 970.0 * scale, 290.0 * scale, 0.052) * soft_pulse(t, 0.052, 0.0008, 0.012)
-				v += 0.54 * air * soft_pulse(t, 0.043, 0.0008, 0.008)
-				v += 0.13 * sin(TAU * 205.0 * scale * t) * soft_pulse(t, 0.075, 0.003, 0.022)
-			"bounce":
-				# Distinct elastic ricochet: a crisp contact tick, rounded
-				# rubbery rebound and brief higher wall resonance.
-				v = 0.52 * chirp(t, 340.0 * scale, 680.0 * scale, 0.07) * soft_pulse(t, 0.085, 0.001, 0.020)
-				v += 0.52 * air * soft_pulse(t, 0.024, 0.0008, 0.006)
-				v += 0.20 * sin(TAU * 1050.0 * scale * t) * soft_pulse(t, 0.055, 0.001, 0.014)
-				v += 0.15 * sin(TAU * 165.0 * t) * soft_pulse(t, 0.072, 0.002, 0.019)
-			"draw":
-				# Bow limbs creaking under tension: rough wood/fiber friction,
-				# increasing resonance, then a short settling tail.
-				var progress: float = clampf(t / 0.58, 0.0, 1.0)
-				var envelope: float = smoothstep(0.0, 0.009, t) * (1.0 - smoothstep(0.52, duration, t))
-				var stick_slip: float = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(TAU * (15.0 * t + 19.0 * t * t)), 3.0)
-				var resonant: float = chirp(t, 92.0, 180.0, duration) + 0.36 * chirp(t, 187.0, 366.0, duration) + 0.16 * chirp(t, 289.0, 557.0, duration)
-				v = envelope * (0.20 + 0.24 * progress) * stick_slip * (resonant + 1.1 * mid_noise + 0.7 * air)
-			"shoot":
-				# Bowstring release: sharp snap, decaying string harmonics,
-				# a brief wooden resonance and the projectile's air rush.
-				var fundamental: float = chirp(t, 260.0, 208.0, 0.16)
-				var string_twang: float = fundamental + 0.45 * chirp(t, 520.0, 416.0, 0.16) + 0.24 * chirp(t, 1040.0, 832.0, 0.16)
-				v = 0.38 * string_twang * soft_pulse(t, 0.16, 0.001, 0.037)
-				v += 0.64 * air * soft_pulse(t, 0.029, 0.0008, 0.007)
-				v += 0.22 * chirp(t, 158.0, 92.0, 0.085) * soft_pulse(t, 0.085, 0.002, 0.019)
-				var flight: float = t - 0.012
-				v += 0.38 * air * soft_pulse(flight, 0.15, 0.008, 0.034)
-			"drop":
-				for n in range(3):
-					var u: float = t - float(n) * 0.068
-					if u >= 0.0:
-						var hz: float = [523.25, 659.25, 783.99][n]
-						v += (sin(TAU * hz * u) + 0.14 * sin(TAU * hz * 2.0 * u)) * 0.30 * soft_pulse(u, 0.24, 0.008, 0.075)
-			"warning":
-				v = 0.25 * sin(TAU * 740.0 * t) * soft_pulse(t, 0.12, 0.008, 0.04)
-				var u: float = t - 0.15
-				if u >= 0.0:
-					v += 0.25 * sin(TAU * 740.0 * u) * soft_pulse(u, 0.12, 0.008, 0.04)
-			"ceiling":
-				v = 0.40 * chirp(t, 165.0, 75.0, 0.19) * soft_pulse(t, 0.24, 0.007, 0.055)
-				v += 0.22 * mid_noise * soft_pulse(t, 0.18, 0.004, 0.04)
-		var fade: float = smoothstep(0.0, 0.0008, t) * smoothstep(0.0, 0.014, duration - t)
-		data.encode_s16(i * 2, int(clampf(v * fade, -0.80, 0.80) * 32767.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = AUDIO_RATE
-	stream.data = data
-	return stream
-
 func make_sounds() -> void:
-	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.19], ["draw", 0.68], ["warning", 0.29], ["ceiling", 0.27]]:
-		var key: String = spec[0]
-		var duration: float = spec[1]
+	# The build pipeline prepares licensed, trimmed PCM samples in res://sfx.
+	# No runtime synthesis or downloads; load and register all assets at boot.
+	for key in ["pop", "bounce", "drop", "shoot", "draw", "warning", "ceiling"]:
 		var variants: Array[AudioStreamWAV] = []
 		for i in range(3 if key == "pop" or key == "bounce" else 1):
-			var sample: AudioStreamWAV = make_effect(key, duration, i)
-			# Register the short effects before the player needs them.
+			var path: String = "res://sfx/%s_%d.wav" % [key, i]
+			var sample: AudioStreamWAV = load(path) as AudioStreamWAV
+			if sample == null:
+				push_error("Missing licensed sound: " + path)
+				return
 			if OS.has_feature("web") and sample.can_be_sampled():
 				AudioServer.register_stream_as_sample(sample)
 			variants.append(sample)
@@ -183,7 +112,7 @@ func play_sound(key: String, pitch: float = 1.0) -> void:
 	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
-	player.volume_db = -10.0 if key == "bounce" or key == "shoot" else -9.0
+	player.volume_db = -10.0 if key == "bounce" else (-6.0 if key == "shoot" or key == "draw" else -8.0)
 	player.play()
 
 func stop_sound(key: String) -> void:
@@ -878,9 +807,9 @@ func run_self_test() -> void:
 	# Drawing is a one-shot preloaded effect, never restarted by aim drags.
 	success = success and voice_keys.count("draw") == 2
 	var draw_sample: AudioStreamWAV = sounds["draw"][0]
-	success = success and draw_sample.get_length() > 0.6
+	success = success and draw_sample.get_length() > 0.02 and draw_sample.get_length() <= 1.41
 	var release_sample: AudioStreamWAV = sounds["shoot"][0]
-	success = success and release_sample.get_length() > 0.18 and voice_keys.count("shoot") == 2
+	success = success and release_sample.get_length() > 0.02 and release_sample.get_length() <= 0.66 and voice_keys.count("shoot") == 2
 	success = success and voice_keys.count("bounce") == 6
 	# Both real wall collisions must reverse the horizontal velocity.
 	board.clear()
