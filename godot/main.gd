@@ -20,6 +20,10 @@ var loaded: int = 0
 var next_color: int = 1
 var aiming: bool = false
 var touch_seen: bool = false
+var active_touch: int = -1
+var bubble_textures: Array[Texture2D] = []
+var shots_fired: int = 0
+var touch_count: int = 0
 var aim := Vector2(0, -1)
 var flying: bool = false
 var shot_pos := Vector2.ZERO
@@ -31,6 +35,7 @@ var notice_time: float = 0.0
 
 func _ready() -> void:
 	rng.randomize()
+	make_bubble_textures()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -114,20 +119,22 @@ func release(p: Vector2) -> void:
 	set_aim(p)
 	aiming = false
 	flying = true
+	shots_fired += 1
 	shot_pos = LAUNCH
 	shot_vel = aim * SPEED
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		touch_seen = true
-		if event.index != 0:
-			return
-		if event.pressed:
+		if event.pressed and active_touch == -1:
+			active_touch = event.index
+			touch_count += 1
 			press(event.position)
-		else:
+		elif not event.pressed and event.index == active_touch:
+			active_touch = -1
 			release(event.position)
 	elif event is InputEventScreenDrag:
-		if event.index == 0 and aiming:
+		if event.index == active_touch and aiming:
 			set_aim(event.position)
 	elif not touch_seen and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -262,14 +269,30 @@ func _physics_process(delta: float) -> void:
 	notice_time = maxf(0, notice_time - delta)
 	queue_redraw()
 
+# Bake the glossy bubble art once, instead of rebuilding hundreds of
+# antialiased circles/arcs on every frame (especially expensive in WebGL).
+func make_bubble_textures() -> void:
+	for tint in COLORS:
+		var img: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
+		for y in range(32):
+			for x in range(32):
+				var p := Vector2(x - 15.5, y - 15.5)
+				var d: float = p.length() / 14.5
+				var alpha: float = clampf((1.04 - d) * 14.0, 0.0, 1.0)
+				var light: float = clampf(0.76 - p.y / 29.0 - p.x / 60.0, 0.25, 1.0)
+				var col: Color = tint.darkened(1.0 - light)
+				var glow: float = maxf(0, 1.0 - p.distance_to(Vector2(-5,-6)) / 8.0)
+				col = col.lightened(glow * 0.72)
+				if d > 0.87:
+					col = col.darkened(0.30)
+				col.a = alpha
+				img.set_pixel(x, y, col)
+		bubble_textures.append(ImageTexture.create_from_image(img))
+
 func bubble(p: Vector2, c: int, radius: float = R - 0.5) -> void:
-	var tint: Color = COLORS[c]
-	draw_circle(p + Vector2(0, 1), radius + 0.8, Color("#090f20"), true, -1, true)
-	draw_circle(p, radius, tint.darkened(0.43), true, -1, true)
-	draw_circle(p + Vector2(-0.6, -1.0), radius * 0.88, tint, true, -1, true)
-	draw_circle(p + Vector2(-radius * 0.25, -radius * 0.30), radius * 0.32, tint.lightened(0.55), true, -1, true)
-	draw_circle(p + Vector2(-radius * 0.31, -radius * 0.39), radius * 0.13, Color("#ffffffd0"), true, -1, true)
-	draw_arc(p, radius * 0.83, 0.25, 1.6, 10, tint.darkened(0.22), 1.1, true)
+	if c >= 0 and c < bubble_textures.size():
+		var size := Vector2.ONE * (radius * 2.15)
+		draw_texture_rect(bubble_textures[c], Rect2(p - size / 2.0, size), false)
 
 func label_at(p: Vector2, value: String, size: int = 14, tint: Color = Color("#e9edff")) -> void:
 	draw_string(ThemeDB.fallback_font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
@@ -288,7 +311,7 @@ func draw_guide() -> void:
 		if p.y <= TOP + depth or hit_at(p).x >= 0:
 			break
 		if i % 2 == 0:
-			draw_circle(p, 1.8, Color("#e9edff85"), true, -1, true)
+			draw_rect(Rect2(p - Vector2.ONE, Vector2(3, 3)), Color("#e9edff85"))
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), BG)
@@ -318,6 +341,9 @@ func _draw() -> void:
 			bubble(shot_pos, loaded)
 		draw_arc(LAUNCH, 22, 0, PI, 24, Color("#52658a"), 3, true)
 	label_at(Vector2(522, 65), "NEXT", 13)
+	label_at(Vector2(510, 202), "Touches %d" % touch_count, 12)
+	label_at(Vector2(510, 220), "Shots %d" % shots_fired, 12)
+	label_at(Vector2(510, 238), "FPS %d" % Engine.get_frames_per_second(), 12)
 	bubble(Vector2(548, 91), next_color, 16)
 	draw_rect(Rect2(507, 280, 118, 68), Color("#263756"))
 	draw_rect(Rect2(507, 280, 118, 68), Color("#60769b"), false, 1)
@@ -350,5 +376,30 @@ func run_self_test() -> void:
 	success = success and resolve(Vector2i(1, 0)) == 0 and board.size() == 2
 	success = success and snap_cell(center(Vector2i(0, 1)), Vector2i(0, 0)) == Vector2i(0, 1)
 	success = success and neighbors(Vector2i(13, 0)).size() == 2
+	# Exercise the actual input callback, flight and settlement.
+	start_level()
+	board.clear()
+	board[Vector2i(6, 0)] = 0
+	board[Vector2i(7, 0)] = 0
+	loaded = 0
+	score = 0
+	var down := InputEventScreenTouch.new()
+	down.index = 0
+	down.pressed = true
+	down.position = Vector2(320, 70)
+	_input(down)
+	success = success and aiming
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.pressed = false
+	up.position = down.position
+	_input(up)
+	success = success and flying and shots_fired == 1
+	for frame in range(180):
+		_physics_process(1.0 / 60.0)
+		if not flying:
+			break
+	success = success and not flying and state == "clear" and score == 130
+	print("BUBBLE_FORGE_TOUCH_TEST: ", "PASS" if success else "FAIL")
 	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
 	get_tree().quit(0 if success else 1)
