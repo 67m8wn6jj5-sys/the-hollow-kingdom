@@ -132,6 +132,58 @@ jobs:
           make(select(impact,'impactsoft','heavy')[0],'ceiling_0',.4)
           PY
           printf '%s\n' 'CC0 sources: Ben Jaszczak and Brian Nelson (Still North Media), https://opengameart.org/content/medieval-sound-effects-weapon-textures ; Kenney Impact Sounds and Interface Sounds, https://kenney.nl/assets/impact-sounds and https://kenney.nl/assets/interface-sounds ; farfadet46, https://opengameart.org/content/bubbles-pop . Kenney sample mirror: https://cc0-sounds.exi.software/ ; mono PCM, silence trimmed, peak balanced; pop variants resampled. If OpenGameArt pop is unavailable, Kenney soft impact is used.' > godot/sfx/SOURCES.txt
+      - name: Install approved short bow draw sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -q 'SFXMint Quick Bow Draw 09' godot/sfx/SOURCES.txt; then
+            echo 'Using cached short bow draw'
+            exit 0
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          if ! curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 'https://sfxmint.com/dl/bow-draw-09.mp3' -o "$tmp/draw.mp3"; then
+            echo '::warning::Approved SFXMint sample unavailable; retaining existing quieter draw sound.'
+            exit 0
+          fi
+          if ! command -v ffmpeg >/dev/null || ! command -v python3 >/dev/null; then
+            if ! (apt-get update && apt-get install -y --no-install-recommends ffmpeg python3); then
+              echo '::warning::Audio converter unavailable; retaining existing quieter draw sound.'
+              exit 0
+            fi
+          fi
+          if ! ffmpeg -nostdin -v error -i "$tmp/draw.mp3" -ac 1 -ar 44100 -f s16le "$tmp/draw.pcm"; then
+            echo '::warning::Approved audio could not be decoded; retaining existing quieter draw sound.'
+            exit 0
+          fi
+          if ! python3 - "$tmp/draw.pcm" <<'PY'
+          import array, pathlib, sys, wave, os
+          samples = array.array('h')
+          samples.frombytes(pathlib.Path(sys.argv[1]).read_bytes())
+          if sys.byteorder != 'little': samples.byteswap()
+          peak = max(map(abs, samples), default=0)
+          if peak < 50: raise ValueError('Silent source')
+          active = [i for i, x in enumerate(samples) if abs(x) >= max(30, int(peak * .025))]
+          start = max(0, active[0] - 176)
+          stop = min(len(samples), active[-1] + 441, start + 30870)
+          samples = samples[start:stop]
+          if len(samples) < 1000: raise ValueError('Draw sample too short')
+          gain = 16000 / max(map(abs, samples))
+          pcm = array.array('h', (int(x * gain * min(1, i / 132, (len(samples)-1-i) / 441)) for i, x in enumerate(samples)))
+          if max(map(abs, pcm)) < 500: raise ValueError('Invalid processed sample')
+          if sys.byteorder != 'little': pcm.byteswap()
+          dest = pathlib.Path('godot/sfx/draw_0.wav')
+          pending = dest.with_suffix('.tmp')
+          with wave.open(str(pending), 'wb') as w:
+              w.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
+              w.writeframes(pcm.tobytes())
+          os.replace(pending, dest)
+          PY
+          then
+            echo '::warning::Approved audio validation failed; retaining existing quieter draw sound.'
+            exit 0
+          fi
+          printf '%s\n' 'Draw replacement: SFXMint Quick Bow Draw 09 (CC0 1.0), https://sfxmint.com/sounds/bow-draw-09; mono PCM, trimmed and peak balanced.' >> godot/sfx/SOURCES.txt
       - run: godot --headless --path godot --editor --import --quit
       - name: Run match-three mechanics checks
         shell: bash
