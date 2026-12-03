@@ -20,6 +20,7 @@ var depth: float = 0.0
 var loaded: int = 0
 var next_color: int = 1
 var aiming: bool = false
+var bow_draw: float = 0.0
 var touch_seen: bool = false
 var active_touch: int = -1
 var bubble_textures: Array[Texture2D] = []
@@ -112,7 +113,7 @@ func play_sound(key: String, pitch: float = 1.0) -> void:
 	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
-	player.volume_db = -10.0 if key == "bounce" else (-6.0 if key == "shoot" or key == "draw" else -8.0)
+	player.volume_db = -16.0 if key == "draw" else (-10.0 if key == "bounce" else (-6.0 if key == "shoot" else -8.0))
 	player.play()
 
 func stop_sound(key: String) -> void:
@@ -221,6 +222,7 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 
 func start_level() -> void:
 	stop_sound("draw")
+	bow_draw = 0.0
 	board.clear()
 	burst.clear()
 	falling_bubbles.clear()
@@ -265,7 +267,7 @@ func pick_color() -> int:
 
 func set_aim(p: Vector2) -> void:
 	var d: Vector2 = p - LAUNCH
-	if d.length() < 8:
+	if d.length() < 8 or (d.length() < 30.0 and d.y >= -8.0):
 		return
 	d.y = minf(d.y, -absf(d.x) * 0.25 - 1.0)
 	aim = d.normalized()
@@ -298,7 +300,7 @@ func press(p: Vector2) -> void:
 		loaded = next_color
 		next_color = old
 		return
-	if p.x < LEFT - 30 or p.x > RIGHT + 30 or p.y > LAUNCH.y - 8:
+	if p.x < LEFT - 30 or p.x > RIGHT + 30 or (p.y > LAUNCH.y - 8 and p.distance_to(LAUNCH) > 30.0):
 		return
 	timer_started = true
 	if not aiming:
@@ -483,6 +485,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 	next_color = pick_color()
 
 func _physics_process(delta: float) -> void:
+	bow_draw = move_toward(bow_draw, 1.0 if aiming and not flying and state == "play" else 0.0, delta * (5.0 if aiming else 22.0))
 	update_ceiling(delta)
 	ceiling_flash = maxf(0.0, ceiling_flash - delta)
 	if flying:
@@ -583,6 +586,35 @@ func draw_guide() -> void:
 		if i % 2 == 0:
 			draw_rect(Rect2(p - Vector2.ONE, Vector2(3, 3)), Color("#e9edff85"))
 
+# Articulated wooden bow: the string and limbs flex independently.
+func draw_bow() -> void:
+	var side := Vector2(-aim.y, aim.x)
+	var grip: Vector2 = LAUNCH + aim * 13.0
+	var bend: float = bow_draw * 7.0
+	var tip_l: Vector2 = grip - side * (30.0 - bow_draw * 3.0) - aim * (13.0 + bend)
+	var tip_r: Vector2 = grip + side * (30.0 - bow_draw * 3.0) - aim * (13.0 + bend)
+	var limbs := PackedVector2Array()
+	for i in range(25):
+		var t: float = float(i) / 12.0 - 1.0
+		var a: float = absf(t)
+		limbs.append(grip + side * t * (30.0 - bow_draw * 3.0) + aim * (4.0 * sin(a * PI) - (13.0 + bend) * pow(a, 1.7)))
+	var nock: Vector2 = LAUNCH - aim * (bow_draw * 9.0 + 3.0)
+	draw_polyline(PackedVector2Array([tip_l, nock, tip_r]), Color("#343044"), 2.8, true)
+	draw_polyline(PackedVector2Array([tip_l, nock, tip_r]), Color("#e5e3d7"), 1.25, true)
+	draw_polyline(limbs, Color("#3d261b"), 7.0, true)
+	draw_polyline(limbs, Color("#be8549"), 4.7, true)
+	draw_polyline(limbs, Color("#efbd75"), 1.6, true)
+	draw_line(grip - side * 5.0, grip + side * 5.0, Color("#59403a"), 6.5, true)
+	for i in range(-2, 3):
+		var p: Vector2 = grip + side * float(i) * 2.0
+		draw_line(p - aim * 2.5, p + aim * 2.5, Color("#d0a26c"), 1.0, true)
+	draw_circle(tip_l, 2.5, Color("#e9cda0"))
+	draw_circle(tip_r, 2.5, Color("#e9cda0"))
+	if not flying:
+		var projectile: Vector2 = LAUNCH - aim * (bow_draw * 9.0)
+		draw_line(nock - aim * 3.0, projectile + aim * 13.0, Color("#d7b37b"), 2.0, true)
+		bubble(projectile, loaded)
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), BG)
 	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#080f21"))
@@ -614,11 +646,9 @@ func _draw() -> void:
 	if state == "play":
 		if not flying:
 			draw_guide()
-			draw_line(LAUNCH, LAUNCH + aim * 24, Color("#acbce0"), 8, true)
-			bubble(LAUNCH, loaded)
-		else:
+		draw_bow()
+		if flying:
 			bubble(shot_pos, loaded)
-		draw_arc(LAUNCH, 22, 0, PI, 24, Color("#52658a"), 3, true)
 	label_at(Vector2(522, 65), "NEXT", 13)
 	if urgent:
 		label_at(Vector2(510, 211), "HURRY!", 19, Color("#ff796d"))
@@ -732,12 +762,18 @@ func run_self_test() -> void:
 	down.position = Vector2(320, 70)
 	_input(down)
 	success = success and aiming
+	_physics_process(0.08)
+	success = success and bow_draw > 0.0 and bow_draw < 1.0
+	_physics_process(0.13)
+	success = success and is_equal_approx(bow_draw, 1.0)
 	var up := InputEventScreenTouch.new()
 	up.index = 0
 	up.pressed = false
 	up.position = down.position
 	_input(up)
 	success = success and flying and shots_fired == 1
+	_physics_process(0.05)
+	success = success and is_zero_approx(bow_draw)
 	for frame in range(180):
 		_physics_process(1.0 / 60.0)
 		if not flying:
