@@ -34,6 +34,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          complete=true
+          for name in draw_0 shoot_0 pop_0 pop_1 pop_2 bounce_0 bounce_1 bounce_2 drop_0 warning_0 ceiling_0; do
+            if ! test -s "godot/sfx/$name.wav"; then complete=false; fi
+          done
+          if "$complete" && test -s godot/sfx/SOURCES.txt; then
+            echo 'Using committed licensed audio assets'
+            exit 0
+          fi
           for dep in ffmpeg 7z python3 curl unzip; do
             if ! command -v "$dep" >/dev/null; then
               apt-get update && apt-get install -y --no-install-recommends ffmpeg p7zip-full python3 curl unzip ca-certificates
@@ -72,10 +80,21 @@ jobs:
                   if not links: raise RuntimeError('Cannot locate licensed bow archive: '+name)
                   fetch(urljoin(oga,links[0]),archive)
               subprocess.run(['7z','x','-y','-o'+str(bow),str(archive)],check=True,stdout=subprocess.DEVNULL)
-          impact = unzip('https://kenney.nl/media/pages/assets/impact-sounds/87b4ddecda-1677589768/kenney_impact-sounds.zip','impact')
-          interface = unzip('https://kenney.nl/media/pages/assets/interface-sounds/fa43c1dd4d-1677589452/kenney_interface-sounds.zip','interface')
+          # Use individually mirrored CC0 samples to avoid blocked archive downloads.
+          mirror = 'https://cc0-sounds.exi.software/sounds/'
+          impact = tmp / 'impact'
+          interface = tmp / 'interface'
+          impact.mkdir(); interface.mkdir()
+          for filename in ('impactSoft_medium_000.ogg','impactSoft_medium_001.ogg','impactSoft_medium_002.ogg','impactSoft_heavy_000.ogg'):
+              fetch(mirror+'kenney_impactsounds/Audio/'+filename,impact/filename)
+          for filename in ('confirmation_001.ogg','error_001.ogg'):
+              fetch(mirror+'kenney_interfacesounds/Audio/'+filename,interface/filename)
           # CC0: farfadet46, bubbles 'pop', OpenGameArt.
-          pop = fetch('https://lpc.opengameart.org/sites/default/files/pop.ogg',tmp/'pop.ogg')
+          try:
+              pop = fetch('https://lpc.opengameart.org/sites/default/files/pop.ogg',tmp/'pop.ogg')
+          except subprocess.CalledProcessError:
+              pop = impact / 'impactSoft_medium_000.ogg'
+              print('Using licensed Kenney soft impact sample for pop')
           def select(folder, *terms):
               files = sorted(p for p in folder.rglob('*') if p.suffix.lower() in ('.wav','.ogg','.mp3','.flac') and all(t in re.sub(r'[^a-z0-9]','',str(p.relative_to(folder)).lower()) for t in terms))
               if not files: raise RuntimeError(f'No source audio: {folder.name} {terms}')
@@ -110,9 +129,9 @@ jobs:
               make(bounce[i%len(bounce)],f'bounce_{i}',.25)
           make(select(interface,'confirmation')[0],'drop_0',.55)
           make(select(interface,'error')[0],'warning_0',.45)
-          make(select(impact,'impactgeneric','heavy')[0],'ceiling_0',.4)
+          make(select(impact,'impactsoft','heavy')[0],'ceiling_0',.4)
           PY
-          printf '%s\n' 'CC0 sources: Ben Jaszczak and Brian Nelson (Still North Media), https://opengameart.org/content/medieval-sound-effects-weapon-textures ; Kenney Impact Sounds and Interface Sounds, https://kenney.nl/assets/impact-sounds and https://kenney.nl/assets/interface-sounds ; farfadet46, https://opengameart.org/content/bubbles-pop . Mono PCM, silence trimmed, peak balanced; pop variants resampled.' > godot/sfx/SOURCES.txt
+          printf '%s\n' 'CC0 sources: Ben Jaszczak and Brian Nelson (Still North Media), https://opengameart.org/content/medieval-sound-effects-weapon-textures ; Kenney Impact Sounds and Interface Sounds, https://kenney.nl/assets/impact-sounds and https://kenney.nl/assets/interface-sounds ; farfadet46, https://opengameart.org/content/bubbles-pop . Kenney sample mirror: https://cc0-sounds.exi.software/ ; mono PCM, silence trimmed, peak balanced; pop variants resampled. If OpenGameArt pop is unavailable, Kenney soft impact is used.' > godot/sfx/SOURCES.txt
       - run: godot --headless --path godot --editor --import --quit
       - name: Run match-three mechanics checks
         shell: bash
@@ -142,7 +161,7 @@ jobs:
           mkdir -p godot-preview
           cp -a web-build/. godot-preview/
           printf '%s\n' "$GITHUB_SHA" > godot-preview/source-revision.txt
-          git add -f godot-preview/
+          git add -f godot-preview/ godot/sfx/*.wav godot/sfx/SOURCES.txt
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Build isolated Godot web preview"
           git push origin HEAD:refs/heads/godot-development
