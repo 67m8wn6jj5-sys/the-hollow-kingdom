@@ -41,6 +41,7 @@ jobs:
         if: github.ref == 'refs/heads/godot-development'
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch origin godot-development
           if [ "$(git rev-parse origin/godot-development)" != "$GITHUB_SHA" ]; then
             echo "Newer source revision exists; skipping stale preview"
