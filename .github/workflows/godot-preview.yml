@@ -30,6 +30,83 @@ jobs:
           fi
           test -s "$dest/web_nothreads_release.zip"
           test -s "$dest/web_nothreads_debug.zip"
+      - name: Prepare licensed sample-based sound effects
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null && command -v 7z >/dev/null && command -v python3 >/dev/null || (apt-get update && apt-get install -y ffmpeg p7zip-full python3)
+          python3 - <<'PY'
+          import array, pathlib, re, subprocess, tempfile, wave, sys, math
+          from urllib.parse import urljoin
+          from html import unescape
+          root = pathlib.Path('godot/sfx')
+          root.mkdir(exist_ok=True)
+          tmp = pathlib.Path(tempfile.mkdtemp())
+          def fetch(url, dest):
+              subprocess.run(['curl','-fL','--retry','3','--connect-timeout','15','--max-time','180','-o',str(dest),url],check=True)
+              return dest
+          def unzip(url, folder):
+              target = tmp / folder
+              target.mkdir()
+              archive = fetch(url, tmp / (folder+'.zip'))
+              subprocess.run(['unzip','-q','-o',str(archive),'-d',str(target)],check=True)
+              return target
+          # CC0: Ben Jaszczak & Brian Nelson, Medieval sound effects - Weapon Textures.
+          bow = tmp / 'bow'
+          bow.mkdir()
+          oga = 'https://opengameart.org/'
+          for index in (1,2):
+              name = f'medieval_sfx_textures_{index}_of_2.7z'
+              archive = tmp / name
+              try:
+                  fetch(oga+'sites/default/files/'+name,archive)
+              except subprocess.CalledProcessError:
+                  page = fetch(oga+'content/medieval-sound-effects-weapon-textures',tmp/'bow-page.html').read_text()
+                  links = [unescape(u) for u in re.findall(r'href=["\x27]([^"\x27]+)["\x27]',page) if name in u]
+                  if not links: raise RuntimeError('Cannot locate licensed bow archive: '+name)
+                  fetch(urljoin(oga,links[0]),archive)
+              subprocess.run(['7z','x','-y','-o'+str(bow),str(archive)],check=True,stdout=subprocess.DEVNULL)
+          impact = unzip('https://kenney.nl/media/pages/assets/impact-sounds/87b4ddecda-1677589768/kenney_impact-sounds.zip','impact')
+          interface = unzip('https://kenney.nl/media/pages/assets/interface-sounds/fa43c1dd4d-1677589452/kenney_interface-sounds.zip','interface')
+          # CC0: farfadet46, bubbles 'pop', OpenGameArt.
+          pop = fetch('https://lpc.opengameart.org/sites/default/files/pop.ogg',tmp/'pop.ogg')
+          def select(folder, *terms):
+              files = sorted(p for p in folder.rglob('*') if p.suffix.lower() in ('.wav','.ogg','.mp3','.flac') and all(t in re.sub(r'[^a-z0-9]','',str(p.relative_to(folder)).lower()) for t in terms))
+              if not files: raise RuntimeError(f'No source audio: {folder.name} {terms}')
+              return files
+          def make(src, name, max_seconds, speed=1.0):
+              rate = 44100
+              raw = subprocess.check_output(['ffmpeg','-v','error','-i',str(src),'-ac','1','-ar',str(rate),'-f','s16le','-'])
+              samples = array.array('h'); samples.frombytes(raw)
+              if sys.byteorder != 'little': samples.byteswap()
+              peak = max(map(abs,samples),default=0)
+              if not peak: raise RuntimeError('Silent source: '+str(src))
+              threshold = max(30,int(peak*.025))
+              active = [i for i,x in enumerate(samples) if abs(x)>=threshold]
+              begin = max(0,active[0]-int(.004*rate))
+              end = min(len(samples),active[-1]+int(.015*rate),begin+int(max_seconds*rate*speed))
+              samples = samples[begin:end]
+              if speed != 1:
+                  samples = array.array('h',(samples[min(int(i*speed),len(samples)-1)] for i in range(int(len(samples)/speed))))
+              gain = 16000/max(map(abs,samples))
+              fade_in,fade_out = 88,441
+              pcm = array.array('h',(int(x*gain*min(1,i/fade_in,(len(samples)-1-i)/fade_out)) for i,x in enumerate(samples)))
+              if len(pcm)<600 or max(map(abs,pcm))<500: raise RuntimeError('Invalid trimmed audio: '+name)
+              if sys.byteorder != 'little': pcm.byteswap()
+              with wave.open(str(root/(name+'.wav')),'wb') as w:
+                  w.setparams((1,2,rate,0,'NONE','not compressed')); w.writeframes(pcm.tobytes())
+              print(name,src.name,round(len(pcm)/rate,3),'seconds')
+          make(select(bow,'englishlongbow','draw')[0],'draw_0',1.4)
+          make(select(bow,'englishlongbow','shoot')[0],'shoot_0',.65)
+          bounce = select(impact,'impactsoft','medium')
+          for i in range(3):
+              make(pop,f'pop_{i}',.28,[.92,1,1.08][i])
+              make(bounce[i%len(bounce)],f'bounce_{i}',.25)
+          make(select(interface,'confirmation')[0],'drop_0',.55)
+          make(select(interface,'error')[0],'warning_0',.45)
+          make(select(impact,'impactgeneric','heavy')[0],'ceiling_0',.4)
+          PY
+          printf '%s\n' 'CC0 sources: Ben Jaszczak and Brian Nelson (Still North Media), https://opengameart.org/content/medieval-sound-effects-weapon-textures ; Kenney Impact Sounds and Interface Sounds, https://kenney.nl/assets/impact-sounds and https://kenney.nl/assets/interface-sounds ; farfadet46, https://opengameart.org/content/bubbles-pop . Mono PCM, silence trimmed, peak balanced; pop variants resampled.' > godot/sfx/SOURCES.txt
       - run: godot --headless --path godot --editor --import --quit
       - name: Run match-three mechanics checks
         shell: bash
