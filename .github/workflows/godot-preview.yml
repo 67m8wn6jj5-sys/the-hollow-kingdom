@@ -5,7 +5,10 @@ on:
     paths: ['godot/**', '.github/workflows/godot-preview.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: godot-preview-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,3 +37,21 @@ jobs:
         with:
           name: godot-web-preview
           path: web-build/
+      - name: Publish isolated preview to development branch only
+        if: github.ref == 'refs/heads/godot-development'
+        shell: bash
+        run: |
+          git fetch origin godot-development
+          if [ "$(git rev-parse origin/godot-development)" != "$GITHUB_SHA" ]; then
+            echo "Newer source revision exists; skipping stale preview"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p godot-preview
+          cp -a web-build/. godot-preview/
+          printf '%s\n' "$GITHUB_SHA" > godot-preview/source-revision.txt
+          git add -f godot-preview/
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Build isolated Godot web preview"
+          git push origin HEAD:refs/heads/godot-development
