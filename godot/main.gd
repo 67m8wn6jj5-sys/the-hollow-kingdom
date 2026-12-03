@@ -108,8 +108,15 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 				var resonant: float = chirp(t, 92.0, 180.0, duration) + 0.36 * chirp(t, 187.0, 366.0, duration) + 0.16 * chirp(t, 289.0, 557.0, duration)
 				v = envelope * (0.20 + 0.24 * progress) * stick_slip * (resonant + 1.1 * mid_noise + 0.7 * air)
 			"shoot":
-				v = 0.22 * chirp(t, 220.0, 480.0, 0.09) * soft_pulse(t, 0.09, 0.003, 0.022)
-				v += 0.45 * air * soft_pulse(t, 0.10, 0.002, 0.025)
+				# Bowstring release: sharp snap, decaying string harmonics,
+				# a brief wooden resonance and the projectile's air rush.
+				var fundamental: float = chirp(t, 260.0, 208.0, 0.16)
+				var string_twang: float = fundamental + 0.45 * chirp(t, 520.0, 416.0, 0.16) + 0.24 * chirp(t, 1040.0, 832.0, 0.16)
+				v = 0.38 * string_twang * soft_pulse(t, 0.16, 0.001, 0.037)
+				v += 0.64 * air * soft_pulse(t, 0.029, 0.0008, 0.007)
+				v += 0.22 * chirp(t, 158.0, 92.0, 0.085) * soft_pulse(t, 0.085, 0.002, 0.019)
+				var flight: float = t - 0.012
+				v += 0.38 * air * soft_pulse(flight, 0.15, 0.008, 0.034)
 			"drop":
 				for n in range(3):
 					var u: float = t - float(n) * 0.068
@@ -133,7 +140,7 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 	return stream
 
 func make_sounds() -> void:
-	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.15], ["draw", 0.68], ["warning", 0.29], ["ceiling", 0.27]]:
+	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.19], ["draw", 0.68], ["warning", 0.29], ["ceiling", 0.27]]:
 		var key: String = spec[0]
 		var duration: float = spec[1]
 		var variants: Array[AudioStreamWAV] = []
@@ -173,7 +180,7 @@ func play_sound(key: String, pitch: float = 1.0) -> void:
 	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
-	player.volume_db = -13.0 if key == "bounce" or key == "shoot" else -9.0
+	player.volume_db = -15.0 if key == "bounce" else (-10.0 if key == "shoot" else -9.0)
 	player.play()
 
 func stop_sound(key: String) -> void:
@@ -869,6 +876,8 @@ func run_self_test() -> void:
 	success = success and voice_keys.count("draw") == 2
 	var draw_sample: AudioStreamWAV = sounds["draw"][0]
 	success = success and draw_sample.get_length() > 0.6
+	var release_sample: AudioStreamWAV = sounds["shoot"][0]
+	success = success and release_sample.get_length() > 0.18 and voice_keys.count("shoot") == 2
 	for key in sounds:
 		var variants: Array = sounds[key]
 		success = success and variants.size() == (3 if key == "pop" or key == "bounce" else 1)
