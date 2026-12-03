@@ -550,11 +550,13 @@ func make_bubble_textures() -> void:
 				var z: float = sqrt(maxf(0.0, 1.0 - d * d))
 				var n := Vector3(p.x, p.y, z)
 				var lit: float = maxf(0.0, n.dot(Vector3(-0.48, -0.58, 0.66).normalized()))
-				var col: Color = tint.darkened(0.82).lerp(tint, pow(lit, 0.65))
+				var col: Color = tint.darkened(0.18).lerp(tint.lightened(0.32), pow(lit, 0.65))
 				var shine: float = pow(maxf(0.0, n.dot(Vector3(-0.38, -0.53, 0.76).normalized())), 30.0)
 				col = col.lerp(Color("#fff9db"), shine * 0.92)
-				var rim: float = pow(clampf((d - 0.68) / 0.32, 0.0, 1.0), 2.0)
-				col = col.lerp(tint.lightened(0.48), rim * (0.32 + maxf(0.0, -p.y) * 0.42))
+				var rim: float = pow(clampf((d - 0.57) / 0.43, 0.0, 1.0), 1.7)
+				col = col.lerp(tint.lightened(0.60), rim * (0.38 + maxf(0.0, -p.y) * 0.34))
+				var reflection: float = exp(-pow((p.y - 0.65) / 0.12, 2.0)) * maxf(0.0, 1.0 - absf(p.x) / 0.62) * 0.30
+				col = col.lerp(Color.WHITE, reflection)
 				# Etched emblems keep every color distinguishable at arcade scale.
 				var q: Vector2 = p - Vector2(0.10, 0.11)
 				var mark: bool = false
@@ -567,7 +569,11 @@ func make_bubble_textures() -> void:
 					5: mark = absf(q.y - absf(q.x) + 0.15) < 0.05 and absf(q.x) < 0.28
 				if mark:
 					col = col.lerp(tint.lightened(0.78), 0.48)
-				col.a = clampf((1.035 - d) * 22.0, 0.0, 1.0)
+				var coverage: float = clampf((1.035 - d) * 22.0, 0.0, 1.0)
+				# Translucent colored glass: the playfield shows through the body,
+				# while highlights, etched symbols and the rim stay legible.
+				var opacity: float = clampf(0.48 + rim * 0.43 + shine * 0.50 + reflection * 0.30 + (0.19 if mark else 0.0), 0.0, 1.0)
+				col.a = coverage * opacity
 				img.set_pixel(x, y, col)
 		bubble_textures.append(ImageTexture.create_from_image(img))
 
