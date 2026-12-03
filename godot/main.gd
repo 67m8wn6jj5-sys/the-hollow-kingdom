@@ -8,7 +8,7 @@ const TOP: float = 47.0
 const LIMIT: float = 291.0
 const LAUNCH := Vector2(320, 327)
 const SPEED: float = 520.0
-const COLORS = [Color("#f65a78"), Color("#48c9f2"), Color("#f9ca55"), Color("#75df91"), Color("#b58aff"), Color("#ff995b")]
+const COLORS = [Color("#f32957"), Color("#159bff"), Color("#ffe238"), Color("#39e83b"), Color("#bc42ef"), Color("#ff8f19")]
 const STONE: int = 6
 const BG := Color("#10182d")
 var board: Dictionary = {}
@@ -24,6 +24,7 @@ var bow_draw: float = 0.0
 var touch_seen: bool = false
 var active_touch: int = -1
 var bubble_textures: Array[Texture2D] = []
+var arcade_backdrop: Texture2D
 var shots_fired: int = 0
 var touch_count: int = 0
 var aim := Vector2(0, -1)
@@ -59,6 +60,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	make_bubble_textures()
+	make_arcade_backdrop()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -535,22 +537,52 @@ func _physics_process(delta: float) -> void:
 # Bake the glossy bubble art once, instead of rebuilding hundreds of
 # antialiased circles/arcs on every frame (especially expensive in WebGL).
 func make_bubble_textures() -> void:
-	for tint in COLORS:
-		var img: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
-		for y in range(32):
-			for x in range(32):
-				var p := Vector2(x - 15.5, y - 15.5)
-				var d: float = p.length() / 14.5
-				var alpha: float = clampf((1.04 - d) * 14.0, 0.0, 1.0)
-				var light: float = clampf(0.76 - p.y / 29.0 - p.x / 60.0, 0.25, 1.0)
-				var col: Color = tint.darkened(1.0 - light)
-				var glow: float = maxf(0, 1.0 - p.distance_to(Vector2(-5,-6)) / 8.0)
-				col = col.lightened(glow * 0.72)
-				if d > 0.87:
-					col = col.darkened(0.30)
-				col.a = alpha
+	bubble_textures.clear()
+	for i in range(COLORS.size()):
+		var tint: Color = COLORS[i]
+		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for y in range(64):
+			for x in range(64):
+				var p := Vector2(x - 31.5, y - 31.5) / 29.5
+				var d: float = p.length()
+				if d > 1.035:
+					continue
+				var z: float = sqrt(maxf(0.0, 1.0 - d * d))
+				var n := Vector3(p.x, p.y, z)
+				var lit: float = maxf(0.0, n.dot(Vector3(-0.48, -0.58, 0.66).normalized()))
+				var col: Color = tint.darkened(0.82).lerp(tint, pow(lit, 0.65))
+				var shine: float = pow(maxf(0.0, n.dot(Vector3(-0.38, -0.53, 0.76).normalized())), 30.0)
+				col = col.lerp(Color("#fff9db"), shine * 0.92)
+				var rim: float = pow(clampf((d - 0.68) / 0.32, 0.0, 1.0), 2.0)
+				col = col.lerp(tint.lightened(0.48), rim * (0.32 + maxf(0.0, -p.y) * 0.42))
+				# Etched emblems keep every color distinguishable at arcade scale.
+				var q: Vector2 = p - Vector2(0.10, 0.11)
+				var mark: bool = false
+				match i:
+					0: mark = absf(absf(q.x) + absf(q.y) - 0.31) < 0.048
+					1: mark = absf(q.length() - 0.24) < 0.052
+					2: mark = (absf(q.x) < 0.047 and absf(q.y) < 0.31) or (absf(q.y) < 0.047 and absf(q.x) < 0.31)
+					3: mark = absf(maxf(absf(q.x), absf(q.y)) - 0.23) < 0.045
+					4: mark = absf(q.y - q.x) < 0.05 and absf(q.x) < 0.24 or absf(q.y + q.x) < 0.05 and absf(q.x) < 0.24
+					5: mark = absf(q.y - absf(q.x) + 0.15) < 0.05 and absf(q.x) < 0.28
+				if mark:
+					col = col.lerp(tint.lightened(0.78), 0.48)
+				col.a = clampf((1.035 - d) * 22.0, 0.0, 1.0)
 				img.set_pixel(x, y, col)
 		bubble_textures.append(ImageTexture.create_from_image(img))
+
+func make_arcade_backdrop() -> void:
+	var img := Image.create(320, 180, false, Image.FORMAT_RGBA8)
+	for y in range(180):
+		for x in range(320):
+			var p := Vector2(float(x) / 320.0, float(y) / 180.0)
+			var q := p - Vector2(0.5, 0.46)
+			var distance: float = q.length()
+			var waves: float = 0.5 + 0.5 * cos(distance * 55.0 + atan2(q.y, q.x) * 4.0)
+			var glow: float = maxf(0.0, 1.0 - distance * 1.65)
+			var col: Color = Color("#100a2b").lerp(Color("#274c78"), glow * 0.58 + waves * 0.10)
+			img.set_pixel(x, y, col)
+	arcade_backdrop = ImageTexture.create_from_image(img)
 
 func piece_tint(c: int) -> Color:
 	return Color("#a9b6c5") if c == STONE else COLORS[c]
@@ -567,8 +599,46 @@ func bubble(p: Vector2, c: int, radius: float = R - 0.5) -> void:
 		var size := Vector2.ONE * (radius * 2.15)
 		draw_texture_rect(bubble_textures[c], Rect2(p - size / 2.0, size), false)
 
-func label_at(p: Vector2, value: String, size: int = 14, tint: Color = Color("#e9edff")) -> void:
-	draw_string(ThemeDB.fallback_font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+func label_at(p: Vector2, value: String, size: int = 14, tint: Color = Color("#fff6e0")) -> void:
+	var font: Font = ThemeDB.fallback_font
+	draw_string_outline(font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color("#170e32"))
+	draw_string(font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+
+func arcade_panel(rect: Rect2, fill: Color, edge: Color) -> void:
+	draw_rect(Rect2(rect.position + Vector2(2, 3), rect.size), Color("#07091d"))
+	draw_rect(rect, edge)
+	draw_rect(rect.grow(-2.0), edge.darkened(0.50))
+	draw_rect(rect.grow(-4.0), fill)
+	draw_line(rect.position + Vector2(2, 1), rect.position + Vector2(rect.size.x - 2, 1), edge.lightened(0.58), 1.5)
+	draw_line(rect.position + Vector2(1, 3), rect.position + Vector2(1, rect.size.y - 3), edge.lightened(0.25), 1.0)
+
+func sparkle(p: Vector2, size: float, tint: Color) -> void:
+	var pts := PackedVector2Array([p + Vector2(0, -size), p + Vector2(size * .23, -size * .23), p + Vector2(size, 0), p + Vector2(size * .23, size * .23), p + Vector2(0, size), p + Vector2(-size * .23, size * .23), p + Vector2(-size, 0), p + Vector2(-size * .23, -size * .23)])
+	draw_colored_polygon(pts, tint)
+
+# Original little forge spirits: distinct from the reference game's mascots.
+func forge_spirit(p: Vector2, tint: Color, mirror: float) -> void:
+	var bob: float = sin(float(Time.get_ticks_msec()) * .006) * 2.0
+	p.y += bob
+	var outline := Color("#211337")
+	draw_set_transform(p, 0.0, Vector2(mirror, 1.0))
+	draw_colored_polygon(PackedVector2Array([Vector2(-17, -9), Vector2(-22, -34), Vector2(-8, -21), Vector2(0, -36), Vector2(10, -22), Vector2(22, -31), Vector2(18, -5)]), outline)
+	draw_colored_polygon(PackedVector2Array([Vector2(-15, -10), Vector2(-18, -28), Vector2(-7, -18), Vector2(0, -30), Vector2(9, -18), Vector2(18, -25), Vector2(15, -7)]), tint)
+	draw_circle(Vector2(-15, 15), 7, outline)
+	draw_circle(Vector2(15, 15), 7, outline)
+	draw_circle(Vector2(-15, 15), 5, tint.darkened(.25))
+	draw_circle(Vector2(15, 15), 5, tint.darkened(.25))
+	draw_circle(Vector2.ZERO, 22, outline)
+	draw_circle(Vector2.ZERO, 19, tint.darkened(.12))
+	draw_circle(Vector2(-4, 4), 15, tint.lightened(.12))
+	draw_circle(Vector2(2, 8), 10, Color("#ffe6ac"))
+	for x in [-7.0, 7.0]:
+		draw_circle(Vector2(x, -5), 6, Color("#fff5d8"))
+		draw_circle(Vector2(x + 1.0, -4), 3.0, outline)
+		draw_circle(Vector2(x + 0.5, -5.5), 1.2, Color.WHITE)
+	draw_arc(Vector2(1, 2), 5, 0.1, PI - .1, 12, outline, 2, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 
 func draw_guide() -> void:
 	var p: Vector2 = LAUNCH
@@ -617,63 +687,110 @@ func draw_bow() -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), BG)
-	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#080f21"))
-	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#52658a"), false, 2)
+	if arcade_backdrop != null:
+		draw_texture_rect(arcade_backdrop, Rect2(0, 0, 640, 360), false)
+	var gold := Color("#ffc75a")
+	var cyan := Color("#48d9e8")
+	var violet := Color("#a277f0")
+	var edge: Color = cyan if level % 3 == 1 else (gold if level % 3 == 2 else Color("#79ed9c"))
+	# Cabinet fascia: layered metallic trims and decorative circuits.
+	arcade_panel(Rect2(5, 28, 137, 325), Color("#20284e"), edge)
+	arcade_panel(Rect2(498, 28, 137, 325), Color("#20284e"), edge)
+	for j in range(5):
+		var rad: float = 24.0 + float(j) * 14.0
+		draw_arc(Vector2(72, 182), rad, -PI * .82, PI * .82, 32, Color("#3b467a"), 1.0, true)
+		draw_arc(Vector2(568, 182), rad, PI * .18, PI * 1.82, 32, Color("#3b467a"), 1.0, true)
+	for j in range(8):
+		var y: float = 44.0 + float(j) * 42.0
+		sparkle(Vector2(15.0 + float(j % 2) * 6.0, y), 3.5, gold)
+		sparkle(Vector2(625.0 - float(j % 2) * 6.0, y), 3.5, gold)
+	arcade_panel(Rect2(142, 26, 356, 279), Color("#100d2b"), edge)
+	for j in range(7):
+		var y: float = 45.0 + float(j) * 36.0
+		draw_line(Vector2(153, y), Vector2(487, y), Color("#231b42"), 1.0)
+	for j in range(4):
+		draw_arc(Vector2(320, 170), 42.0 + float(j) * 25.0, 0, TAU, 48, Color("#261d45"), 1.0, true)
+	for j in range(3):
+		draw_line(Vector2(146 + j * 2, 35), Vector2(146 + j * 2, 294), edge.darkened(float(j) * .15), 1)
+		draw_line(Vector2(494 - j * 2, 35), Vector2(494 - j * 2, 294), edge.darkened(float(j) * .15), 1)
 	var urgent: bool = timer_started and countdown <= 3.0
-	var ceiling_color: Color = Color("#a44b4c") if urgent or ceiling_flash > 0.0 else Color("#334463")
-	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP - R - 29), ceiling_color)
-	draw_line(Vector2(LEFT, TOP - R), Vector2(RIGHT, TOP - R), Color("#ffb45c") if urgent or ceiling_flash > 0.0 else Color("#738ab5"), 3.0)
-	draw_line(Vector2(LEFT, LIMIT), Vector2(RIGHT, LIMIT), Color("#f66e8180"), 1.0)
-	label_at(Vector2(20, 33), "BUBBLE", 24)
-	label_at(Vector2(20, 57), "FORGE", 24, Color("#f9ca55"))
-	label_at(Vector2(20, 103), "SCORE", 12, Color("#a6b3d1"))
-	label_at(Vector2(20, 128), str(score), 25)
-	label_at(Vector2(20, 170), "LEVEL  %02d" % level, 15)
-	label_at(Vector2(20, 205), "NEW ROW IN", 11, Color("#a6b3d1"))
-	var timer_color: Color = Color("#ff796d") if urgent else Color("#f9ca55")
-	label_at(Vector2(20, 231), "%02ds" % ceili(countdown), 24, timer_color)
-	draw_rect(Rect2(20, 240, 108, 5), Color("#34435e"))
-	draw_rect(Rect2(20, 240, 108 * clampf(countdown / interval(), 0.0, 1.0), 5), timer_color)
-	label_at(Vector2(18, 284), "Drag to aim", 13)
-	label_at(Vector2(18, 302), "Release to fire", 13)
-	label_at(Vector2(18, 320), "Match 3+", 13, Color("#75df91"))
-	label_at(Vector2(18, 338), "Pop by stones", 12, Color("#a9b6c5"))
+	var ceiling_color: Color = Color("#ff6074") if urgent or ceiling_flash > 0.0 else edge
+	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP - R - 29), ceiling_color.darkened(.55))
+	draw_line(Vector2(LEFT, TOP - R), Vector2(RIGHT, TOP - R), ceiling_color, 3.0)
+	draw_line(Vector2(LEFT, LIMIT), Vector2(RIGHT, LIMIT), Color("#ff557b99"), 1.5)
+	for x in [LEFT, RIGHT]:
+		draw_circle(Vector2(x, LIMIT), 5, gold.darkened(.55))
+		draw_circle(Vector2(x, LIMIT), 3, Color("#ff7694"))
+	# Arcade marquee and compact, high contrast touch HUD.
+	arcade_panel(Rect2(146, 1, 348, 26), Color("#36234e"), gold)
+	label_at(Vector2(168, 20), "BUBBLE FORGE", 21, gold)
+	label_at(Vector2(402, 19), "STAGE %02d" % level, 12, Color("#fff1bd"))
+	label_at(Vector2(20, 19), "1P", 18, Color("#ff789a"))
+	label_at(Vector2(56, 19), "%07d" % score, 17, cyan)
+	arcade_panel(Rect2(23, 48, 101, 68), Color("#17213f"), violet)
+	label_at(Vector2(34, 68), "SCORE", 13, Color("#e0b8ff"))
+	label_at(Vector2(32, 94), str(score), 22, Color("#fff5cf"))
+	arcade_panel(Rect2(23, 125, 101, 54), Color("#17213f"), gold)
+	label_at(Vector2(34, 144), "ROUND", 12, gold)
+	label_at(Vector2(34, 166), "%02d" % level, 20, Color("#fff5cf"))
+	label_at(Vector2(24, 205), "NEW ROW", 13, cyan)
+	var timer_color: Color = Color("#ff557b") if urgent else gold
+	label_at(Vector2(33, 231), "%02ds" % ceili(countdown), 23, timer_color)
+	draw_rect(Rect2(23, 240, 102, 8), Color("#090f2b"))
+	draw_rect(Rect2(25, 242, 98 * clampf(countdown / interval(), 0.0, 1.0), 4), timer_color)
+	forge_spirit(Vector2(74, 300), Color("#45cfff"), 1.0)
+	label_at(Vector2(25, 345), "AIM / RELEASE", 11, Color("#fff3bb"))
 	for cell in board:
-		var p: Vector2 = center(cell)
-		bubble(p, int(board[cell]))
-	# Mask the incoming row above the fixed board edge during its slide.
-	draw_rect(Rect2(LEFT, 0, RIGHT - LEFT, 29), BG)
+		bubble(center(cell), int(board[cell]))
+	# Mask incoming row above the ceiling without hiding the marquee.
+	draw_rect(Rect2(LEFT, 27, RIGHT - LEFT, 8), ceiling_color.darkened(.55))
+	draw_line(Vector2(LEFT, 35), Vector2(RIGHT, 35), ceiling_color, 2.0)
+	# Raised launcher plinth with a glowing central jewel.
+	arcade_panel(Rect2(257, 343, 126, 15), Color("#283758"), gold)
+	draw_arc(Vector2(320, 334), 27, PI, TAU, 26, gold.darkened(.40), 5, true)
+	draw_arc(Vector2(320, 334), 25, PI, TAU, 26, gold, 2, true)
 	if state == "play":
 		if not flying:
 			draw_guide()
 		draw_bow()
 		if flying:
 			bubble(shot_pos, loaded)
-	label_at(Vector2(522, 65), "NEXT", 13)
+	arcade_panel(Rect2(517, 48, 97, 68), Color("#171b3b"), gold)
+	label_at(Vector2(546, 67), "NEXT", 13, gold)
+	draw_circle(Vector2(565, 91), 21, Color("#73503e"))
+	draw_circle(Vector2(565, 91), 19, Color("#17132d"))
+	bubble(Vector2(565, 91), next_color, 16)
+	forge_spirit(Vector2(565, 151), Color("#8ee846"), -1.0)
 	if urgent:
-		label_at(Vector2(510, 211), "HURRY!", 19, Color("#ff796d"))
-	draw_rect(Rect2(507, 240, 118, 32), Color("#263756"))
-	label_at(Vector2(516, 261), "SOUND OFF" if muted else "SOUND ON", 13)
-	bubble(Vector2(548, 91), next_color, 16)
-	draw_rect(Rect2(507, 280, 118, 68), Color("#263756"))
-	draw_rect(Rect2(507, 280, 118, 68), Color("#60769b"), false, 1)
-	label_at(Vector2(533, 310), "SWAP", 17)
-	label_at(Vector2(518, 330), "Current / next", 11)
+		label_at(Vector2(526, 228), "HURRY!", 19, Color("#ff6480"))
+	arcade_panel(Rect2(507, 240, 118, 32), Color("#3b2865"), violet)
+	label_at(Vector2(519, 261), "SOUND OFF" if muted else "SOUND ON", 13)
+	arcade_panel(Rect2(507, 280, 118, 68), Color("#23466b"), cyan)
+	label_at(Vector2(539, 310), "SWAP", 17, Color("#fff0b8"))
+	label_at(Vector2(520, 330), "Current / next", 11)
 	if notice_time > 0 and (state == "play" or not drop_notice.is_empty()):
-		label_at(Vector2(508, 152), notice, 13, Color("#f9ca55"))
+		label_at(Vector2(508, 195), notice, 12, gold)
 		if not drop_notice.is_empty():
-			label_at(Vector2(508, 172), drop_notice, 13, Color("#75df91"))
+			label_at(Vector2(508, 211), drop_notice, 12, Color("#a6ff83"))
 	for b in burst:
 		var tint: Color = b["c"]
 		tint.a = clampf(float(b["t"]) / 0.48, 0, 1)
 		var p: Vector2 = b["p"]
-		var size: float = 2.8 * tint.a
-		draw_rect(Rect2(p - Vector2.ONE * size, Vector2.ONE * size * 2.0), tint)
+		var size: float = 4.8 * tint.a
+		sparkle(p, size, tint.lightened(.35))
+		var core := Color("#fff7d9")
+		core.a = tint.a
+		draw_circle(p, size * .24, core)
 	for ring in rings:
 		var tint: Color = ring["c"]
 		var life: float = clampf(float(ring["t"]) / 0.38, 0.0, 1.0)
 		tint.a = life * 0.85
-		draw_arc(ring["p"], lerpf(float(ring["size"]), 5.0, life), 0, TAU, 16, tint, 2.0)
+		var p: Vector2 = ring["p"]
+		var rad: float = lerpf(float(ring["size"]), 5.0, life)
+		draw_arc(p, rad, 0, TAU, 24, tint, 2.0, true)
+		for j in range(4):
+			var q: Vector2 = p + Vector2.from_angle(float(j) * PI / 2.0 + .4) * rad
+			sparkle(q, 5.0 * life, tint)
 	for b in falling_bubbles:
 		var p: Vector2 = b["p"]
 		var tint: Color = piece_tint(int(b["color"]))
@@ -685,19 +802,21 @@ func _draw() -> void:
 		tint.a = minf(1.0, float(fx["t"]) * 3.0)
 		var p: Vector2 = fx["p"]
 		p.x = clampf(p.x - 24, LEFT + 3, RIGHT - 84)
-		label_at(p + Vector2(1, 1), fx["text"], 17, Color(0.0, 0.0, 0.0, tint.a))
-		label_at(p, fx["text"], 17, tint)
+		label_at(p, fx["text"], 19, tint.lightened(.25))
 	if start_pending:
-		draw_rect(Rect2(152, 89, 336, 170), Color("#111a30fa"))
-		draw_rect(Rect2(152, 89, 336, 170), Color("#60769b"), false, 2)
-		label_at(Vector2(221, 127), "BUBBLE FORGE", 24, Color("#f9ca55"))
-		label_at(Vector2(227, 166), "TAP TO PLAY", 21)
-		label_at(Vector2(187, 203), "Tap to enable arcade sound", 16)
-		label_at(Vector2(199, 230), "Match 3 or more bubbles", 14, Color("#a6b3d1"))
+		arcade_panel(Rect2(155, 89, 330, 170), Color("#2b204d"), gold)
+		sparkle(Vector2(184, 119), 13, cyan)
+		sparkle(Vector2(457, 119), 13, cyan)
+		label_at(Vector2(223, 128), "BUBBLE FORGE", 24, gold)
+		arcade_panel(Rect2(214, 143, 212, 39), Color("#235e76"), cyan)
+		label_at(Vector2(248, 169), "TAP TO PLAY", 21)
+		label_at(Vector2(190, 208), "Tap to enable arcade sound", 16)
+		label_at(Vector2(204, 233), "Match 3 or more bubbles", 14, Color("#ded0ff"))
 	elif state != "play" and falling_bubbles.is_empty():
-		draw_rect(Rect2(155, 110, 330, 140), Color("#111a30ef"))
-		draw_rect(Rect2(155, 110, 330, 140), Color("#60769b"), false, 2)
-		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, Color("#f9ca55"))
+		arcade_panel(Rect2(155, 110, 330, 140), Color("#2b204d"), gold)
+		sparkle(Vector2(185, 140), 12, cyan)
+		sparkle(Vector2(455, 140), 12, cyan)
+		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, gold)
 		label_at(Vector2(223, 184), "Score: %d" % score, 18)
 		label_at(Vector2(204, 220), "Tap for next level" if state == "clear" else "Tap to try again", 16)
 
