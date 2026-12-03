@@ -99,6 +99,14 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 				v = 0.37 * chirp(t, 390.0 * scale, 175.0 * scale, 0.065) * soft_pulse(t, 0.065, 0.002, 0.018)
 				v += 0.32 * air * soft_pulse(t, 0.035, 0.001, 0.009)
 				v += 0.10 * sin(TAU * 920.0 * scale * t) * soft_pulse(t, 0.04, 0.002, 0.009)
+			"draw":
+				# Bow limbs creaking under tension: rough wood/fiber friction,
+				# increasing resonance, then a short settling tail.
+				var progress: float = clampf(t / 0.58, 0.0, 1.0)
+				var envelope: float = smoothstep(0.0, 0.009, t) * (1.0 - smoothstep(0.52, duration, t))
+				var stick_slip: float = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(TAU * (15.0 * t + 19.0 * t * t)), 3.0)
+				var resonant: float = chirp(t, 92.0, 180.0, duration) + 0.36 * chirp(t, 187.0, 366.0, duration) + 0.16 * chirp(t, 289.0, 557.0, duration)
+				v = envelope * (0.20 + 0.24 * progress) * stick_slip * (resonant + 1.1 * mid_noise + 0.7 * air)
 			"shoot":
 				v = 0.22 * chirp(t, 220.0, 480.0, 0.09) * soft_pulse(t, 0.09, 0.003, 0.022)
 				v += 0.45 * air * soft_pulse(t, 0.10, 0.002, 0.025)
@@ -125,7 +133,7 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 	return stream
 
 func make_sounds() -> void:
-	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.15], ["warning", 0.29], ["ceiling", 0.27]]:
+	for spec in [["pop", 0.13], ["bounce", 0.10], ["drop", 0.40], ["shoot", 0.15], ["draw", 0.68], ["warning", 0.29], ["ceiling", 0.27]]:
 		var key: String = spec[0]
 		var duration: float = spec[1]
 		var variants: Array[AudioStreamWAV] = []
@@ -167,6 +175,11 @@ func play_sound(key: String, pitch: float = 1.0) -> void:
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
 	player.volume_db = -13.0 if key == "bounce" or key == "shoot" else -9.0
 	player.play()
+
+func stop_sound(key: String) -> void:
+	for i in range(voices.size()):
+		if voice_keys[i] == key and voices[i].playing:
+			voices[i].stop()
 
 func palette_size() -> int:
 	return mini(5 + int((level - 1) / 2.0), COLORS.size())
@@ -234,6 +247,7 @@ func check_danger() -> bool:
 		if center(cell).y + R >= LIMIT:
 			state = "lose"
 			flying = false
+			stop_sound("draw")
 			aiming = false
 			return true
 	return false
@@ -267,6 +281,7 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 	return result
 
 func start_level() -> void:
+	stop_sound("draw")
 	board.clear()
 	burst.clear()
 	falling_bubbles.clear()
@@ -347,6 +362,8 @@ func press(p: Vector2) -> void:
 	if p.x < LEFT - 30 or p.x > RIGHT + 30 or p.y > LAUNCH.y - 8:
 		return
 	timer_started = true
+	if not aiming:
+		play_sound("draw")
 	aiming = true
 	set_aim(p)
 
@@ -360,6 +377,7 @@ func release(p: Vector2) -> void:
 	if not aiming or flying or state != "play":
 		return
 	set_aim(p)
+	stop_sound("draw")
 	aiming = false
 	flying = true
 	shots_fired += 1
@@ -376,7 +394,11 @@ func _input(event: InputEvent) -> void:
 			press(event.position)
 		elif not event.pressed and event.index == active_touch:
 			active_touch = -1
-			release(event.position)
+			if event.canceled:
+				stop_sound("draw")
+				aiming = false
+			else:
+				release(event.position)
 	elif event is InputEventScreenDrag:
 		if event.index == active_touch and aiming:
 			set_aim(event.position)
@@ -842,7 +864,11 @@ func run_self_test() -> void:
 	success = success and resolve(Vector2i(1, 1)) == 0
 	success = success and resolve(Vector2i(0, 1)) == 5 and board.is_empty() and score == 70
 	success = success and falling_bubbles.size() == 2 and int(falling_bubbles[0]["color"]) == STONE
-	success = success and sounds.size() == 6 and voices.size() == 20 and voice_keys.size() == 20
+	success = success and sounds.size() == 7 and sounds.has("draw") and voices.size() == 22 and voice_keys.size() == 22
+	# Drawing is a one-shot preloaded effect, never restarted by aim drags.
+	success = success and voice_keys.count("draw") == 2
+	var draw_sample: AudioStreamWAV = sounds["draw"][0]
+	success = success and draw_sample.get_length() > 0.6
 	for key in sounds:
 		var variants: Array = sounds[key]
 		success = success and variants.size() == (3 if key == "pop" or key == "bounce" else 1)
