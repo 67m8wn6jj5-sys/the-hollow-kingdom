@@ -30,6 +30,8 @@ var shot_pos := Vector2.ZERO
 var shot_vel := Vector2.ZERO
 var state: String = "play"
 var burst: Array[Dictionary] = []
+var falling_bubbles: Array[Dictionary] = []
+var drop_notice: String = ""
 var notice: String = ""
 var notice_time: float = 0.0
 
@@ -57,6 +59,8 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 func start_level() -> void:
 	board.clear()
 	burst.clear()
+	falling_bubbles.clear()
+	drop_notice = ""
 	depth = 0
 	misses = 0
 	state = "play"
@@ -94,6 +98,8 @@ func set_aim(p: Vector2) -> void:
 
 func press(p: Vector2) -> void:
 	if state != "play":
+		if not falling_bubbles.is_empty():
+			return
 		if state == "clear":
 			level += 1
 		else:
@@ -189,10 +195,16 @@ func connected(seeds: Array[Vector2i], same_color: int = -1) -> Dictionary:
 
 func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 	var p: Vector2 = center(cell)
-	var tint: Color = COLORS[int(board[cell])]
+	var color_index: int = int(board[cell])
+	if dropped:
+		# Keep the whole bubble visible as it falls, not a pop effect.
+		falling_bubbles.append({"p": p, "v": Vector2(0, 35), "color": color_index})
+		board.erase(cell)
+		return
+	var tint: Color = COLORS[color_index]
 	for i in range(6):
 		var angle: float = TAU * i / 6.0
-		burst.append({"p": p, "v": Vector2.from_angle(angle) * (55.0 + i * 9.0) + (Vector2(0, 80) if dropped else Vector2.ZERO), "t": 0.48, "c": tint})
+		burst.append({"p": p, "v": Vector2.from_angle(angle) * (55.0 + i * 9.0), "t": 0.48, "c": tint})
 	board.erase(cell)
 
 func resolve(cell: Vector2i) -> int:
@@ -214,8 +226,9 @@ func resolve(cell: Vector2i) -> int:
 			erase_bubble(n, true)
 			dropped += 1
 	score += popped * 10 + dropped * 20
-	notice = "+%d%s" % [popped * 10 + dropped * 20, "  COMBO!" if dropped > 0 else ""]
-	notice_time = 1.1
+	notice = "POP +%d" % (popped * 10)
+	drop_notice = "DROP +%d" % (dropped * 20) if dropped > 0 else ""
+	notice_time = 2.0
 	return popped + dropped
 
 func attach(p: Vector2, hit: Vector2i) -> void:
@@ -231,6 +244,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 			misses = 0
 			depth += DY
 			notice = "CEILING DOWN!"
+			drop_notice = ""
 			notice_time = 1.1
 	if board.is_empty():
 		state = "clear"
@@ -266,6 +280,12 @@ func _physics_process(delta: float) -> void:
 		else:
 			b["p"] += b["v"] * delta
 			b["v"] += Vector2(0, 150) * delta
+	for i in range(falling_bubbles.size() - 1, -1, -1):
+		var b: Dictionary = falling_bubbles[i]
+		b["v"] += Vector2(0, 650) * delta
+		b["p"] += b["v"] * delta
+		if b["p"].y - R > 360:
+			falling_bubbles.remove_at(i)
 	notice_time = maxf(0, notice_time - delta)
 	queue_redraw()
 
@@ -349,13 +369,17 @@ func _draw() -> void:
 	draw_rect(Rect2(507, 280, 118, 68), Color("#60769b"), false, 1)
 	label_at(Vector2(533, 310), "SWAP", 17)
 	label_at(Vector2(518, 330), "Current / next", 11)
-	if notice_time > 0 and state == "play":
+	if notice_time > 0 and (state == "play" or not drop_notice.is_empty()):
 		label_at(Vector2(508, 152), notice, 13, Color("#f9ca55"))
+		if not drop_notice.is_empty():
+			label_at(Vector2(508, 172), drop_notice, 13, Color("#75df91"))
 	for b in burst:
 		var tint: Color = b["c"]
 		tint.a = clampf(float(b["t"]) / 0.48, 0, 1)
 		draw_circle(b["p"], 2.5 * tint.a, tint, true, -1, true)
-	if state != "play":
+	for b in falling_bubbles:
+		bubble(b["p"], int(b["color"]))
+	if state != "play" and falling_bubbles.is_empty():
 		draw_rect(Rect2(155, 110, 330, 140), Color("#111a30ef"))
 		draw_rect(Rect2(155, 110, 330, 140), Color("#60769b"), false, 2)
 		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, Color("#f9ca55"))
@@ -371,6 +395,27 @@ func run_self_test() -> void:
 	board[Vector2i(0, 1)] = 0
 	board[Vector2i(0, 2)] = 1
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50
+	success = success and falling_bubbles.size() == 1 and burst.size() == 18 and drop_notice == "DROP +20"
+	if falling_bubbles.size() == 1:
+		var original_y: float = falling_bubbles[0]["p"].y
+		_physics_process(0.1)
+		success = success and falling_bubbles[0]["p"].y > original_y and int(falling_bubbles[0]["color"]) == 1
+	# A mixed-color hanging chain drops, but a differently colored group
+	# with an independent ceiling connection must stay attached.
+	board.clear()
+	falling_bubbles.clear()
+	burst.clear()
+	score = 0
+	board[Vector2i(0, 0)] = 0
+	board[Vector2i(1, 0)] = 0
+	board[Vector2i(0, 1)] = 0
+	board[Vector2i(0, 2)] = 1
+	board[Vector2i(0, 3)] = 2
+	board[Vector2i(8, 0)] = 1
+	board[Vector2i(8, 1)] = 2
+	success = resolve(Vector2i(0, 1)) == 5 and success
+	success = success and score == 70 and board.size() == 2 and board.has(Vector2i(8, 1)) and falling_bubbles.size() == 2 and burst.size() == 18
+	board.clear()
 	board[Vector2i(0, 0)] = 1
 	board[Vector2i(1, 0)] = 1
 	success = success and resolve(Vector2i(1, 0)) == 0 and board.size() == 2
