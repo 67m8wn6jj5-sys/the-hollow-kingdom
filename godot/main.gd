@@ -37,7 +37,8 @@ var notice_time: float = 0.0
 var countdown: float = 25.0
 var timer_started: bool = false
 var warned: bool = false
-var descent_target: float = 0.0
+var row_parity: int = 0
+var rows_added: int = 0
 var ceiling_flash: float = 0.0
 var rings: Array[Dictionary] = []
 var score_fx: Array[Dictionary] = []
@@ -102,20 +103,47 @@ func update_ceiling(delta: float) -> void:
 	if countdown <= 3.0 and not warned:
 		warned = true
 		play_sound("warning")
-	if countdown <= 0.0 and not flying:
-		descent_target += DY
+	if countdown <= 0.0 and not flying and depth >= 0.0:
+		insert_row()
 		countdown = interval()
 		warned = false
-		ceiling_flash = 0.55
-		play_sound("ceiling")
-	if depth < descent_target:
-		depth = move_toward(depth, descent_target, DY * 3.5 * delta)
-		for n in board:
-			if center(n).y + R >= LIMIT:
-				state = "lose"
-				flying = false
-				aiming = false
-				break
+	if depth < 0.0:
+		depth = move_toward(depth, 0.0, DY * 3.5 * delta)
+		if depth >= 0.0:
+			check_danger()
+
+# Changing the row offset preserves every old bubble's horizontal position
+# and neighbor relationships when its row index increases.
+func insert_row() -> void:
+	if board.is_empty() or state != "play":
+		return
+	var shifted: Dictionary = {}
+	for cell in board:
+		shifted[cell + Vector2i(0, 1)] = board[cell]
+	board = shifted
+	row_parity = 1 - row_parity
+	var palette: int = mini(3 + int((level - 1) / 2.0), COLORS.size())
+	var color_index: int = rng.randi_range(0, palette - 1)
+	for x in range(row_width(0)):
+		if x % 2 == 0:
+			color_index = rng.randi_range(0, palette - 1)
+		board[Vector2i(x, 0)] = color_index
+	depth = -DY
+	rows_added += 1
+	ceiling_flash = 0.55
+	play_sound("ceiling")
+	notice = "NEW ROW!"
+	drop_notice = ""
+	notice_time = 1.1
+
+func check_danger() -> bool:
+	for cell in board:
+		if center(cell).y + R >= LIMIT:
+			state = "lose"
+			flying = false
+			aiming = false
+			return true
+	return false
 
 func add_ring(p: Vector2, tint: Color, size: float) -> void:
 	if rings.size() < 48:
@@ -125,14 +153,20 @@ func add_score_fx(p: Vector2, value: String, tint: Color) -> void:
 	if score_fx.size() < 12:
 		score_fx.append({"p": p, "text": value, "c": tint, "t": 1.0})
 
+func row_offset(y: int) -> int:
+	return (y + row_parity) % 2
+
+func row_width(y: int) -> int:
+	return 14 - row_offset(y)
+
 func center(cell: Vector2i) -> Vector2:
-	return Vector2(LEFT + R + cell.x * R * 2.0 + (cell.y % 2) * R, TOP + depth + cell.y * DY)
+	return Vector2(LEFT + R + cell.x * R * 2.0 + row_offset(cell.y) * R, TOP + depth + cell.y * DY)
 
 func valid(cell: Vector2i) -> bool:
-	return cell.y >= 0 and cell.y < 16 and cell.x >= 0 and cell.x < 14 - cell.y % 2
+	return cell.y >= 0 and cell.y < 16 and cell.x >= 0 and cell.x < row_width(cell.y)
 
 func neighbors(cell: Vector2i) -> Array[Vector2i]:
-	var offset: int = cell.y % 2
+	var offset: int = row_offset(cell.y)
 	var result: Array[Vector2i] = []
 	for n in [cell + Vector2i(-1, 0), cell + Vector2i(1, 0), cell + Vector2i(offset - 1, -1), cell + Vector2i(offset, -1), cell + Vector2i(offset - 1, 1), cell + Vector2i(offset, 1)]:
 		if valid(n):
@@ -147,7 +181,8 @@ func start_level() -> void:
 	score_fx.clear()
 	drop_notice = ""
 	depth = 0
-	descent_target = 0.0
+	row_parity = 0
+	rows_added = 0
 	countdown = interval()
 	timer_started = false
 	warned = false
@@ -162,7 +197,7 @@ func start_level() -> void:
 	var palette: int = mini(3 + (level - 1) / 2, COLORS.size())
 	var rows: int = mini(4 + level, 9)
 	for y in range(rows):
-		for x in range(14 - y % 2):
+		for x in range(row_width(y)):
 			# Small clusters provide deliberate bank-shot and combo opportunities.
 			var c: int = (int(x / 2) + int(y / 2) + rng.randi_range(0, 1)) % palette
 			board[Vector2i(x, y)] = c
@@ -262,7 +297,7 @@ func snap_cell(p: Vector2, hit: Vector2i) -> Vector2i:
 	if hit.x >= 0:
 		candidates = neighbors(hit)
 	else:
-		for x in range(14):
+		for x in range(row_width(0)):
 			candidates.append(Vector2i(x, 0))
 	var best := Vector2i(-1, -1)
 	var distance: float = INF
@@ -352,10 +387,8 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		state = "clear"
 		score += 100 * level
 		return
-	for n in board:
-		if center(n).y + R >= LIMIT:
-			state = "lose"
-			return
+	if check_danger():
+		return
 	loaded = next_color if board.values().has(next_color) else pick_color()
 	next_color = pick_color()
 
@@ -456,15 +489,15 @@ func _draw() -> void:
 	draw_rect(Rect2(LEFT - 5, 29, RIGHT - LEFT + 10, 274), Color("#52658a"), false, 2)
 	var urgent: bool = timer_started and countdown <= 3.0
 	var ceiling_color: Color = Color("#a44b4c") if urgent or ceiling_flash > 0.0 else Color("#334463")
-	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP + depth - R - 29), ceiling_color)
-	draw_line(Vector2(LEFT, TOP + depth - R), Vector2(RIGHT, TOP + depth - R), Color("#ffb45c") if urgent or ceiling_flash > 0.0 else Color("#738ab5"), 3.0)
+	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP - R - 29), ceiling_color)
+	draw_line(Vector2(LEFT, TOP - R), Vector2(RIGHT, TOP - R), Color("#ffb45c") if urgent or ceiling_flash > 0.0 else Color("#738ab5"), 3.0)
 	draw_line(Vector2(LEFT, LIMIT), Vector2(RIGHT, LIMIT), Color("#f66e8180"), 1.0)
 	label_at(Vector2(20, 33), "BUBBLE", 24)
 	label_at(Vector2(20, 57), "FORGE", 24, Color("#f9ca55"))
 	label_at(Vector2(20, 103), "SCORE", 12, Color("#a6b3d1"))
 	label_at(Vector2(20, 128), str(score), 25)
 	label_at(Vector2(20, 170), "LEVEL  %02d" % level, 15)
-	label_at(Vector2(20, 205), "CEILING IN", 11, Color("#a6b3d1"))
+	label_at(Vector2(20, 205), "NEW ROW IN", 11, Color("#a6b3d1"))
 	var timer_color: Color = Color("#ff796d") if urgent else Color("#f9ca55")
 	label_at(Vector2(20, 231), "%02ds" % ceili(countdown), 24, timer_color)
 	draw_rect(Rect2(20, 240, 108, 5), Color("#34435e"))
@@ -473,7 +506,10 @@ func _draw() -> void:
 	label_at(Vector2(18, 302), "Release to fire", 13)
 	label_at(Vector2(18, 320), "Match 3+", 13, Color("#75df91"))
 	for cell in board:
-		bubble(center(cell), int(board[cell]))
+		var p: Vector2 = center(cell)
+		bubble(p, int(board[cell]))
+	# Mask the incoming row above the fixed board edge during its slide.
+	draw_rect(Rect2(LEFT, 0, RIGHT - LEFT, 29), BG)
 	if state == "play":
 		if not flying:
 			draw_guide()
@@ -586,22 +622,41 @@ func run_self_test() -> void:
 		if not flying:
 			break
 	success = success and not flying and state == "clear" and score == 130
-	# Time pressure starts on first valid aim, pauses during level end,
-	# and queues descent until an in-flight shot settles.
+	# Timed rows preserve existing colors, positions, stagger and connections.
 	start_level()
 	board.clear()
 	board[Vector2i(0, 0)] = 0
+	board[Vector2i(13, 0)] = 2
+	board[Vector2i(12, 1)] = 1
+	var old_pos: Vector2 = center(Vector2i(13, 0))
 	update_ceiling(30.0)
-	success = success and depth == 0.0 and countdown == interval()
+	success = success and depth == 0.0 and countdown == interval() and rows_added == 0
 	timer_started = true
 	countdown = 0.1
 	flying = true
 	update_ceiling(0.2)
-	success = success and countdown == 0.0 and descent_target == 0.0
+	success = success and countdown == 0.0 and rows_added == 0 and board.size() == 3
 	flying = false
-	update_ceiling(0.2)
-	update_ceiling(0.2)
-	success = success and is_equal_approx(depth, DY) and countdown > 0.0
+	update_ceiling(0.0)
+	success = success and rows_added == 1 and row_width(0) == 13 and board.size() == 16
+	success = success and board.get(Vector2i(13, 1), -1) == 2 and board.get(Vector2i(12, 2), -1) == 1
+	success = success and center(Vector2i(13, 1)).is_equal_approx(old_pos)
+	success = success and neighbors(Vector2i(13, 1)).has(Vector2i(12, 2))
+	update_ceiling(0.4)
+	success = success and is_zero_approx(depth) and countdown > 0.0
+	success = success and center(Vector2i(13, 1)).is_equal_approx(old_pos + Vector2(0, DY))
+	countdown = 0.0
+	update_ceiling(0.4)
+	success = success and rows_added == 2 and row_width(0) == 14 and board.size() == 30
+	success = success and board.get(Vector2i(13, 2), -1) == 2
+	for cell in board:
+		success = success and valid(cell)
+	# New rows can cause a loss; empty/cleared boards never get replenished.
+	board.clear()
+	board[Vector2i(0, 11)] = 0
+	countdown = 0.0
+	update_ceiling(0.4)
+	success = success and state == "lose"
 	state = "clear"
 	var saved_countdown: float = countdown
 	update_ceiling(5.0)
