@@ -1,0 +1,20 @@
+name: Godot preview
+on:
+  push:
+    branches: [godot-development]
+    paths: ['godot/**', '.github/workflows/godot-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - run: godot --headless --path godot --editor --import --quit
+      - run: mkdir -p web-build && godot --headless --path godot --export-release Web ../web-build/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-web-preview
+          path: web-build/
