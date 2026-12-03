@@ -96,9 +96,12 @@ func make_effect(key: String, duration: float, variation: int = 0) -> AudioStrea
 				v += 0.54 * air * soft_pulse(t, 0.043, 0.0008, 0.008)
 				v += 0.13 * sin(TAU * 205.0 * scale * t) * soft_pulse(t, 0.075, 0.003, 0.022)
 			"bounce":
-				v = 0.37 * chirp(t, 390.0 * scale, 175.0 * scale, 0.065) * soft_pulse(t, 0.065, 0.002, 0.018)
-				v += 0.32 * air * soft_pulse(t, 0.035, 0.001, 0.009)
-				v += 0.10 * sin(TAU * 920.0 * scale * t) * soft_pulse(t, 0.04, 0.002, 0.009)
+				# Distinct elastic ricochet: a crisp contact tick, rounded
+				# rubbery rebound and brief higher wall resonance.
+				v = 0.52 * chirp(t, 340.0 * scale, 680.0 * scale, 0.07) * soft_pulse(t, 0.085, 0.001, 0.020)
+				v += 0.52 * air * soft_pulse(t, 0.024, 0.0008, 0.006)
+				v += 0.20 * sin(TAU * 1050.0 * scale * t) * soft_pulse(t, 0.055, 0.001, 0.014)
+				v += 0.15 * sin(TAU * 165.0 * t) * soft_pulse(t, 0.072, 0.002, 0.019)
 			"draw":
 				# Bow limbs creaking under tension: rough wood/fiber friction,
 				# increasing resonance, then a short settling tail.
@@ -180,7 +183,7 @@ func play_sound(key: String, pitch: float = 1.0) -> void:
 	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
 	player.pitch_scale = clampf(pitch, 0.95, 1.14)
-	player.volume_db = -15.0 if key == "bounce" else (-10.0 if key == "shoot" else -9.0)
+	player.volume_db = -10.0 if key == "bounce" or key == "shoot" else -9.0
 	player.play()
 
 func stop_sound(key: String) -> void:
@@ -347,7 +350,7 @@ func press(p: Vector2) -> void:
 			for player in voices:
 				player.stop()
 		if not muted:
-			play_sound("bounce")
+			play_sound("drop")
 		return
 	if state != "play":
 		if not falling_bubbles.is_empty():
@@ -878,6 +881,22 @@ func run_self_test() -> void:
 	success = success and draw_sample.get_length() > 0.6
 	var release_sample: AudioStreamWAV = sounds["shoot"][0]
 	success = success and release_sample.get_length() > 0.18 and voice_keys.count("shoot") == 2
+	success = success and voice_keys.count("bounce") == 6
+	# Both real wall collisions must reverse the horizontal velocity.
+	board.clear()
+	state = "play"
+	timer_started = false
+	depth = 0.0
+	flying = true
+	shot_pos = Vector2(LEFT + R + 1.0, 200.0)
+	shot_vel = Vector2(-400.0, -200.0)
+	_physics_process(0.01)
+	success = success and shot_vel.x > 0.0 and shot_pos.x >= LEFT + R
+	shot_pos = Vector2(RIGHT - R - 1.0, 200.0)
+	shot_vel = Vector2(400.0, -200.0)
+	_physics_process(0.01)
+	success = success and shot_vel.x < 0.0 and shot_pos.x <= RIGHT - R
+	flying = false
 	for key in sounds:
 		var variants: Array = sounds[key]
 		success = success and variants.size() == (3 if key == "pop" or key == "bounce" else 1)
