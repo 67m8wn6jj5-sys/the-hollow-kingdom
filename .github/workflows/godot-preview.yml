@@ -31,6 +31,13 @@ jobs:
           test -s "$dest/web_nothreads_release.zip"
           test -s "$dest/web_nothreads_debug.zip"
       - run: godot --headless --path godot --editor --import --quit
+      - name: Run match-three mechanics checks
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout 45s godot --headless --path godot -- --self-test 2>&1 | tee /tmp/bubble-test.log
+          grep -q 'BUBBLE_FORGE_SELF_TEST: PASS' /tmp/bubble-test.log
+          if grep -E 'SCRIPT ERROR|Parse Error' /tmp/bubble-test.log; then exit 1; fi
       - run: godot --headless --path godot --quit-after 60
       - run: mkdir -p web-build && godot --headless --path godot --export-release Web ../web-build/index.html
       - uses: actions/upload-artifact@v4
