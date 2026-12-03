@@ -12,7 +12,23 @@ jobs:
     container: barichello/godot-ci:4.4.1
     steps:
       - uses: actions/checkout@v4
+      - name: Install matching Web export templates into runner HOME
+        run: |
+          dest="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          mkdir -p "$dest"
+          if [ ! -f "$dest/web_nothreads_release.zip" ] || [ ! -f "$dest/web_nothreads_debug.zip" ]; then
+            src=/root/.local/share/godot/export_templates/4.4.1.stable
+            if [ -f "$src/web_nothreads_release.zip" ] && [ -f "$src/web_nothreads_debug.zip" ]; then
+              cp "$src"/web_nothreads_*.zip "$dest/"
+            else
+              curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz -o /tmp/godot-templates.tpz
+              unzip -j /tmp/godot-templates.tpz "templates/web_nothreads_*.zip" -d "$dest"
+            fi
+          fi
+          test -s "$dest/web_nothreads_release.zip"
+          test -s "$dest/web_nothreads_debug.zip"
       - run: godot --headless --path godot --editor --import --quit
+      - run: godot --headless --path godot --quit-after 60
       - run: mkdir -p web-build && godot --headless --path godot --export-release Web ../web-build/index.html
       - uses: actions/upload-artifact@v4
         with:
