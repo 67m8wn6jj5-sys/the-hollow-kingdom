@@ -11,6 +11,8 @@ const SPEED: float = 520.0
 const COLORS = [Color("#f32957"), Color("#159bff"), Color("#ffe238"), Color("#39e83b"), Color("#bc42ef"), Color("#ff8f19")]
 const STONE: int = 6
 const BG := Color("#10182d")
+const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
+var mascot_match: int = 0
 var board: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var level: int = 1
@@ -223,6 +225,7 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 
 func start_level() -> void:
 	stop_sound("draw")
+	mascot_match = 0
 	make_arcade_backdrop()
 	bow_draw = 0.0
 	board.clear()
@@ -476,7 +479,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		state = "lose"
 		return
 	board[cell] = loaded
-	resolve(cell)
+	mascot_match = resolve(cell)
 	if board.is_empty():
 		state = "clear"
 		score += 100 * level
@@ -673,29 +676,48 @@ func sparkle(p: Vector2, size: float, tint: Color) -> void:
 	var pts := PackedVector2Array([p + Vector2(0, -size), p + Vector2(size * .23, -size * .23), p + Vector2(size, 0), p + Vector2(size * .23, size * .23), p + Vector2(0, size), p + Vector2(-size * .23, size * .23), p + Vector2(-size, 0), p + Vector2(-size * .23, -size * .23)])
 	draw_colored_polygon(pts, tint)
 
-# Original little forge spirits: distinct from the reference game's mascots.
-func forge_spirit(p: Vector2, tint: Color, mirror: float) -> void:
-	var bob: float = sin(float(Time.get_ticks_msec()) * .006) * 2.0
-	p.y += bob
-	var outline := Color("#211337")
-	draw_set_transform(p, 0.0, Vector2(mirror, 1.0))
-	draw_colored_polygon(PackedVector2Array([Vector2(-17, -9), Vector2(-22, -34), Vector2(-8, -21), Vector2(0, -36), Vector2(10, -22), Vector2(22, -31), Vector2(18, -5)]), outline)
-	draw_colored_polygon(PackedVector2Array([Vector2(-15, -10), Vector2(-18, -28), Vector2(-7, -18), Vector2(0, -30), Vector2(9, -18), Vector2(18, -25), Vector2(15, -7)]), tint)
-	draw_circle(Vector2(-15, 15), 7, outline)
-	draw_circle(Vector2(15, 15), 7, outline)
-	draw_circle(Vector2(-15, 15), 5, tint.darkened(.25))
-	draw_circle(Vector2(15, 15), 5, tint.darkened(.25))
-	draw_circle(Vector2.ZERO, 22, outline)
-	draw_circle(Vector2.ZERO, 19, tint.darkened(.12))
-	draw_circle(Vector2(-4, 4), 15, tint.lightened(.12))
-	draw_circle(Vector2(2, 8), 10, Color("#ffe6ac"))
-	for x in [-7.0, 7.0]:
-		draw_circle(Vector2(x, -5), 6, Color("#fff5d8"))
-		draw_circle(Vector2(x + 1.0, -4), 3.0, outline)
-		draw_circle(Vector2(x + 0.5, -5.5), 1.2, Color.WHITE)
-	draw_arc(Vector2(1, 2), 5, 0.1, PI - .1, 12, outline, 2, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+# Eight approved illustrated reactions: Lira above Flint, four expressions each.
+func mascot_pose() -> int:
+	if state == "clear":
+		return 2
+	if state == "lose":
+		return 3
+	if timer_started and countdown <= 3.0:
+		return 1
+	if notice_time > 0.0 and mascot_match >= 5:
+		return 2
+	if notice_time > 0.0 and mascot_match >= 3:
+		return 0
+	if aiming or flying:
+		return 1
+	return 0
 
+func draw_mascot(p: Vector2, row: int) -> void:
+	var pose: int = mascot_pose()
+	var t: float = float(Time.get_ticks_msec()) * .001 + float(row) * .62
+	var bob: float = sin(t * 2.8) * 1.1
+	var pulse: float = 1.0 + sin(t * 2.8) * .012
+	if pose == 2:
+		bob = -absf(sin(t * 8.0)) * 4.5
+		pulse = 1.0 + absf(sin(t * 8.0)) * .045
+	elif pose == 1:
+		bob = sin(t * 5.2) * 1.5
+	elif pose == 3:
+		bob = 2.0 + sin(t * 1.7) * .6
+	var dims := Vector2(108, 67.5) * pulse
+	var position := p + Vector2(0, bob)
+	var rect := Rect2(position - dims * .5, dims)
+	var atlas_size: Vector2 = MASCOT_ATLAS.get_size()
+	var cell_size := atlas_size / Vector2(4, 2)
+	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
+	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
+	arcade_panel(rect.grow(3), Color("#21182f"), border_color)
+	draw_texture_rect_region(MASCOT_ATLAS, rect, source, Color.WHITE, false, true)
+	if pose == 2:
+		var glow := Color("#ffdf7c")
+		glow.a = .65 + .25 * sin(t * 7.0)
+		sparkle(position + Vector2(-49, -26), 4.0, glow)
+		sparkle(position + Vector2(49, -25), 3.0, glow)
 
 func draw_guide() -> void:
 	var p: Vector2 = LAUNCH
@@ -808,7 +830,7 @@ func _draw() -> void:
 	label_at(Vector2(33, 231), "%02ds" % ceili(countdown), 23, timer_color)
 	draw_rect(Rect2(23, 240, 102, 8), Color("#090f2b"))
 	draw_rect(Rect2(25, 242, 98 * clampf(countdown / interval(), 0.0, 1.0), 4), timer_color)
-	forge_spirit(Vector2(74, 300), Color("#45cfff"), 1.0)
+	draw_mascot(Vector2(74, 300), 0)
 	label_at(Vector2(25, 345), "AIM / RELEASE", 11, Color("#fff3bb"))
 	for cell in board:
 		bubble(center(cell), int(board[cell]))
@@ -830,7 +852,7 @@ func _draw() -> void:
 	draw_circle(Vector2(565, 91), 21, Color("#73503e"))
 	draw_circle(Vector2(565, 91), 19, Color("#17132d"))
 	bubble(Vector2(565, 91), next_color, 16)
-	forge_spirit(Vector2(565, 151), Color("#8ee846"), -1.0)
+	draw_mascot(Vector2(565, 151), 1)
 	if urgent:
 		label_at(Vector2(526, 228), "HURRY!", 19, Color("#ff6480"))
 	arcade_panel(Rect2(507, 240, 118, 32), Color("#3b2865"), violet)
@@ -912,6 +934,8 @@ func run_self_test() -> void:
 	board[Vector2i(0, 1)] = 0
 	board[Vector2i(0, 2)] = 1
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
+	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
+	success = success and mascot_pose() == 0
 	success = success and falling_bubbles.size() == 1 and burst.size() == 18 and drop_notice == "DROP +20"
 	if falling_bubbles.size() == 1:
 		var original_y: float = falling_bubbles[0]["p"].y
@@ -967,7 +991,7 @@ func run_self_test() -> void:
 		_physics_process(1.0 / 60.0)
 		if not flying:
 			break
-	success = success and not flying and state == "clear" and score == 130
+	success = success and not flying and state == "clear" and score == 130 and mascot_pose() == 2
 	# Timed rows preserve existing colors, positions, stagger and connections.
 	start_level()
 	board.clear()
@@ -1002,7 +1026,7 @@ func run_self_test() -> void:
 	board[Vector2i(0, 11)] = 0
 	countdown = 0.0
 	update_ceiling(0.4)
-	success = success and state == "lose"
+	success = success and state == "lose" and mascot_pose() == 3
 	state = "clear"
 	var saved_countdown: float = countdown
 	update_ceiling(5.0)
