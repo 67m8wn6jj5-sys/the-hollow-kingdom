@@ -621,6 +621,99 @@ func crystal(p: Vector2, h: float, w: float, tint: Color) -> void:
 	draw_line(left, tip, tint.lightened(.50), .9, true)
 	draw_line(tip, ridge, tint.lightened(.15), .7, true)
 
+const STAGE_NAMES = ["CRYSTAL VAULT", "MOLTEN DEPTHS", "FROST HALL", "VERDANT RUINS", "ARCANE GATE", "ANCIENT FORGE"]
+
+# Distinct environment silhouettes, rendered behind the bubbles only.
+func stage_landscape() -> void:
+	var theme: int = (level - 1) % STAGE_NAMES.size()
+	var stone: Color = stage_color(2)
+	var jewel: Color = stage_color(3)
+	var t: float = float(Time.get_ticks_msec() % 120000) * .001
+	var shadow: Color = stone.darkened(.32)
+	var edge: Color = jewel
+	edge.a = .29
+	var accent: Color = jewel
+	accent.a = .13
+	match theme:
+		0:
+			# Crystal vault: towering faceted mineral formations and a distant arch.
+			draw_arc(Vector2(320, 172), 126, PI, TAU, 48, shadow, 15.0, true)
+			draw_arc(Vector2(320, 172), 120, PI, TAU, 48, edge, 1.5, true)
+			for j in range(7):
+				var x: float = 177.0 + float(j) * 47.0
+				var h: float = 39.0 + float((j * 3 + 2) % 5) * 16.0
+				var foot := Vector2(x, 288.0)
+				var tip := foot + Vector2(5.0, -h)
+				draw_colored_polygon(PackedVector2Array([foot + Vector2(-15, 0), tip, foot]), shadow)
+				draw_colored_polygon(PackedVector2Array([foot, tip, foot + Vector2(15, 0)]), accent)
+				draw_line(tip, foot, edge, 1.0, true)
+		1:
+			# Molten depths: jagged basalt shelves and flowing lava below.
+			for j in range(6):
+				var x: float = 170.0 + float(j) * 57.0
+				var h: float = 35.0 + float((j * 7) % 4) * 18.0
+				draw_colored_polygon(PackedVector2Array([Vector2(x - 19, 287), Vector2(x + 8, 287 - h), Vector2(x + 27, 287)]), shadow)
+			for j in range(3):
+				var line := PackedVector2Array()
+				for k in range(33):
+					var x: float = 153.0 + float(k) * 10.4
+					var y: float = 270.0 + float(j) * 8.0 + sin(float(k) * .55 + t * .85 + float(j)) * 4.0
+					line.append(Vector2(x, y))
+				draw_polyline(line, accent, 7.0, true)
+				draw_polyline(line, edge, 1.6, true)
+		2:
+			# Frost hall: frozen pillars and long hanging icicles.
+			for j in range(6):
+				var x: float = 175.0 + float(j) * 58.0
+				var h: float = 50.0 + float((j * 5 + 1) % 4) * 22.0
+				draw_rect(Rect2(x - 8.0, 42, 16, 238), shadow)
+				draw_line(Vector2(x - 5, 44), Vector2(x - 5, 279), accent, 2.0, true)
+				draw_colored_polygon(PackedVector2Array([Vector2(x - 12, 38), Vector2(x + 12, 38), Vector2(x + 3, 38 + h)]), accent)
+				draw_line(Vector2(x - 12, 38), Vector2(x + 3, 38 + h), edge, 1.0, true)
+			draw_arc(Vector2(320, 218), 75, PI, TAU, 40, edge, 2.0, true)
+		3:
+			# Verdant ruins: stone colonnade and hanging vines.
+			for j in range(4):
+				var x: float = 188.0 + float(j) * 88.0
+				draw_rect(Rect2(x - 13, 112, 26, 169), shadow)
+				draw_rect(Rect2(x - 19, 105, 38, 9), stone.darkened(.2))
+				draw_rect(Rect2(x - 19, 279, 38, 9), stone.darkened(.2))
+			for j in range(5):
+				var vine := PackedVector2Array()
+				for k in range(15):
+					var p := Vector2(177.0 + float(j) * 69.0 + sin(float(k) * .65 + float(j) + t * .2) * 10.0, 37.0 + float(k) * 9.0)
+					vine.append(p)
+					if k % 3 == 1:
+						draw_circle(p + Vector2(5.0 if k % 2 == 0 else -5.0, 1.0), 3.7, accent)
+				draw_polyline(vine, edge, 2.0, true)
+		4:
+			# Arcane gate: a rotating runic portal and concentric glyphs.
+			var p := Vector2(320, 167)
+			draw_circle(p, 95, shadow)
+			for j in range(3):
+				draw_arc(p, 58.0 + float(j) * 18.0, t * .10 + float(j), t * .10 + float(j) + TAU * .88, 48, edge, 2.0, true)
+			for j in range(12):
+				var a: float = TAU * float(j) / 12.0 + t * .08
+				var q: Vector2 = p + Vector2.from_angle(a) * 83.0
+				draw_line(q - Vector2.from_angle(a + PI / 2.0) * 4.0, q + Vector2.from_angle(a + PI / 2.0) * 4.0, edge, 2.0, true)
+				draw_circle(p + Vector2.from_angle(a) * 68.0, 2.0, accent)
+		5:
+			# Ancient forge: monumental wheels, spokes and metalwork.
+			for j in range(2):
+				var p := Vector2(236.0 + float(j) * 168.0, 170.0)
+				draw_circle(p, 62.0, shadow)
+				draw_arc(p, 59.0, 0.0, TAU, 48, edge, 3.0, true)
+				draw_arc(p, 42.0, 0.0, TAU, 36, accent, 6.0, true)
+				for k in range(12):
+					var a: float = TAU * float(k) / 12.0 + t * (.13 if j == 0 else -.13)
+					var v := Vector2.from_angle(a)
+					draw_line(p + v * 12.0, p + v * 51.0, edge, 3.0, true)
+					draw_line(p + v * 59.0, p + v * 68.0, edge, 5.0, true)
+				draw_circle(p, 13.0, stone)
+			draw_rect(Rect2(277, 254, 86, 30), shadow)
+			draw_rect(Rect2(291, 262, 58, 17), accent)
+			draw_line(Vector2(291, 263), Vector2(349, 263), edge, 2.0, true)
+
 func cavern_art() -> void:
 	var rock: Color = stage_color(2)
 	var gem: Color = stage_color(3)
@@ -821,6 +914,7 @@ func _draw() -> void:
 	arcade_panel(Rect2(142, 26, 356, 279), stage_color(0), edge)
 	if arcade_backdrop != null:
 		draw_texture_rect(arcade_backdrop, Rect2(151, 35, 338, 266), false)
+	stage_landscape()
 	cavern_art()
 	for j in range(3):
 		draw_line(Vector2(146 + j * 2, 35), Vector2(146 + j * 2, 294), edge.darkened(float(j) * .15), 1)
@@ -837,6 +931,7 @@ func _draw() -> void:
 	arcade_panel(Rect2(146, 1, 348, 26), Color("#36234e"), gold)
 	label_at(Vector2(168, 20), "BUBBLE FORGE", 21, gold)
 	label_at(Vector2(402, 19), "STAGE %02d" % level, 12, Color("#fff1bd"))
+	label_at(Vector2(156, 316), STAGE_NAMES[(level - 1) % STAGE_NAMES.size()], 10, Color("#fff1bd"))
 	label_at(Vector2(20, 19), "1P", 18, Color("#ff789a"))
 	label_at(Vector2(56, 19), "%07d" % score, 17, cyan)
 	arcade_panel(Rect2(23, 48, 101, 68), Color("#17213f"), violet)
