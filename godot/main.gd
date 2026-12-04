@@ -1572,11 +1572,24 @@ func run_self_test() -> void:
 	var untouched_board: Dictionary = board.duplicate()
 	var untouched_score: int = score
 	mascot_match = 3
-	mascot_reaction_duration = .85
-	mascot_reaction_time = .85
-	success = success and mascot_character_pose(0) == 0 and mascot_character_pose(1) == 1
+	mascot_reaction_duration = 1.18
+	mascot_reaction_time = 1.18
+	# Both characters now play illustrated celebrations on every match.
+	var cheer_ok: bool = mascot_character_pose(0) == 2 and mascot_character_pose(1) == 2
 	update_mascots(.2)
-	success = success and mascot_visual_pose[0] == 0 and mascot_visual_pose[1] == 2
+	cheer_ok = cheer_ok and mascot_visual_pose[0] == 2 and mascot_visual_pose[1] == 2
+	# Starting the next aim must not interrupt the celebration or lock input.
+	aiming = true
+	update_mascots(.1)
+	cheer_ok = cheer_ok and aiming and mascot_visual_pose[0] == 2 and mascot_visual_pose[1] == 2
+	# When the celebration expires, both return to the current aiming pose.
+	update_mascots(1.18)
+	cheer_ok = cheer_ok and mascot_visual_pose[0] == 1 and mascot_visual_pose[1] == 1
+	aiming = false
+	update_mascots(.01)
+	cheer_ok = cheer_ok and mascot_visual_pose[0] == 0 and mascot_visual_pose[1] == 0
+	print("BUBBLE_FORGE_CHEER_TEST: ", "PASS" if cheer_ok else "FAIL")
+	success = success and cheer_ok
 	mascot_match = 0
 	mascot_reaction_duration = .65
 	mascot_reaction_time = .15
