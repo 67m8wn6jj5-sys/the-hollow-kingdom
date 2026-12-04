@@ -16,6 +16,7 @@ const BG := Color("#10182d")
 const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 const MASCOT_MOTION_FRAMES: int = 16
 var mascot_meshes: Array[ArrayMesh] = []
+var mascot_blink_textures: Array[Texture2D] = []
 var mascot_match: int = 0
 var mascot_reaction_time: float = 0.0
 var mascot_clock: float = 0.0
@@ -74,6 +75,7 @@ func _ready() -> void:
 		return
 	make_bubble_textures()
 	make_mascot_meshes()
+	make_mascot_blinks()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -927,6 +929,45 @@ func make_mascot_meshes() -> void:
 				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
 				mascot_meshes.append(mesh)
 
+# The idle, cheer and sad illustrations already have closed eyes.
+# Only the open-eyed focused pose needs a blink cycle. Generate two small
+# texture variants once, with a localized vertical squeeze of the eye band.
+func make_mascot_blinks() -> void:
+	mascot_blink_textures.clear()
+	mascot_blink_textures.append(MASCOT_ATLAS)
+	var original: Image = MASCOT_ATLAS.get_image()
+	if original == null or original.is_empty():
+		return
+	if original.is_compressed() and original.decompress() != OK:
+		return
+	# Pixel coordinates are in the existing 320 x 100 atlas.
+	var eye_centers: Array[Vector2] = [Vector2(120, 24), Vector2(130, 23), Vector2(109, 73), Vector2(125, 72)]
+	for stage in range(1, 3):
+		var frame: Image = original.duplicate() as Image
+		for eye in eye_centers:
+			for y in range(int(eye.y) - 6, int(eye.y) + 7):
+				for x in range(int(eye.x) - 5, int(eye.x) + 6):
+					var dx: float = (float(x) - eye.x) / 5.0
+					var dy: float = (float(y) - eye.y) / 6.0
+					var weight: float = maxf(0.0, 1.0 - dx * dx)
+					var remap: float = signf(dy) * pow(absf(dy), .24 if stage == 2 else .60)
+					var sy: float = eye.y + 6.0 * lerpf(dy, remap, weight)
+					var y0: int = floori(sy)
+					var y1: int = mini(y0 + 1, original.get_height() - 1)
+					frame.set_pixel(x, y, original.get_pixel(x, y0).lerp(original.get_pixel(x, y1), sy - float(y0)))
+		mascot_blink_textures.append(ImageTexture.create_from_image(frame))
+
+func mascot_blink_stage(clock: float, row: int, pose: int) -> int:
+	if pose != 1:
+		return 0
+	var period: float = 3.7 if row == 0 else 2.9
+	var phase: float = fposmod(clock + (1.2 if row == 0 else .35), period)
+	if phase < .045 or (phase >= .115 and phase < .17):
+		return 1
+	if phase < .115:
+		return 2
+	return 0
+
 func draw_mascot(p: Vector2, row: int) -> void:
 	var pose: int = mascot_visual_pose[row]
 	var position: Vector2 = p + mascot_offsets[row]
@@ -945,10 +986,14 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	var rate: float = (1.9 if row == 0 else 2.8) * (1.75 if pose == 2 else (.55 if pose == 3 else 1.0))
 	var frame: int = int(mascot_clock * rate * float(MASCOT_MOTION_FRAMES)) % MASCOT_MOTION_FRAMES
 	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
+	var blink: int = mascot_blink_stage(mascot_clock, row, pose)
+	var art: Texture2D = MASCOT_ATLAS
+	if blink < mascot_blink_textures.size():
+		art = mascot_blink_textures[blink]
 	if mesh_index < mascot_meshes.size() and mascot_meshes[mesh_index].get_surface_count() > 0:
-		draw_mesh(mascot_meshes[mesh_index], MASCOT_ATLAS)
+		draw_mesh(mascot_meshes[mesh_index], art)
 	else:
-		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+		draw_texture_rect_region(art, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if pose == 2:
 		var t: float = mascot_clock + float(row) * .62
@@ -1184,6 +1229,12 @@ func run_self_test() -> void:
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
 	success = success and mascot_meshes.size() == 8 * MASCOT_MOTION_FRAMES
+	success = success and mascot_blink_textures.size() == 3
+	success = success and mascot_blink_stage(2.50, 0, 1) == 1 and mascot_blink_stage(2.57, 0, 1) == 2
+	success = success and mascot_blink_stage(2.57, 1, 1) != mascot_blink_stage(2.57, 0, 1)
+	success = success and mascot_blink_stage(2.57, 0, 2) == 0
+	for art in mascot_blink_textures:
+		success = success and art.get_size() == MASCOT_ATLAS.get_size()
 	if mascot_meshes.size() == 8 * MASCOT_MOTION_FRAMES:
 		for mesh in mascot_meshes:
 			success = success and mesh.get_surface_count() == 1
