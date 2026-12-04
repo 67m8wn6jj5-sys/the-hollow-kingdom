@@ -1085,52 +1085,8 @@ func load_mascot_action_art() -> void:
 				push_warning("Invalid mascot action atlas: " + path)
 
 
-	# Rebuild the close-up aim/fire art from the approved full portraits.
-	# This changes the actual frame pixels, not the displayed sprite scale.
-	for action in ["aim", "fire"]:
-		if mascot_action_art.has(action):
-			var corrected: ImageTexture = make_proportioned_action_art(mascot_action_art[action] as Texture2D)
-			if corrected != null:
-				mascot_action_art[action] = corrected
-
-func make_proportioned_action_art(action_art: Texture2D) -> ImageTexture:
-	var idle: Image = MASCOT_FRAME_ATLAS.get_image()
-	var action: Image = action_art.get_image()
-	if idle == null or action == null:
-		return null
-	if idle.is_compressed() and idle.decompress() != OK:
-		return null
-	if action.is_compressed() and action.decompress() != OK:
-		return null
-	idle.convert(Image.FORMAT_RGBA8)
-	action.convert(Image.FORMAT_RGBA8)
-	var atlas: Image = Image.create(480, 100, false, Image.FORMAT_RGBA8)
-	for row in range(2):
-		# Per-character face landmarks in the two source illustrations.
-		# Hair, goggles, horns, shoulders, wings and alpha silhouette stay idle-sized.
-		var target: Rect2i = Rect2i(43, 12, 25, 29) if row == 0 else Rect2i(33, 13, 29, 27)
-		var source: Rect2i = Rect2i(48, 14, 29, 35) if row == 0 else Rect2i(36, 16, 33, 32)
-		var base: Image = idle.get_region(Rect2i(0, row * 100, 80, 50))
-		for frame in range(6):
-			var patch: Image = action.get_region(Rect2i(source.position + Vector2i(frame * 80, row * 50), source.size))
-			patch.resize(target.size.x, target.size.y, Image.INTERPOLATE_BILINEAR)
-			var composed: Image = base.duplicate() as Image
-			for y in range(target.size.y):
-				for x in range(target.size.x):
-					var p: Vector2i = target.position + Vector2i(x, y)
-					var original: Color = base.get_pixelv(p)
-					var expression: Color = patch.get_pixel(x, y)
-					# Feather the facial inset; never change the original silhouette.
-					var u: float = (float(x) + .5) / float(target.size.x) * 2.0 - 1.0
-					var v: float = (float(y) + .5) / float(target.size.y) * 2.0 - 1.0
-					var weight: float = (1.0 - smoothstep(.55, 1.0, Vector2(u, v).length())) * expression.a
-					if original.a > .85 and weight > .01:
-						var mixed: Color = original.lerp(expression, weight)
-						mixed.a = original.a
-						composed.set_pixelv(p, mixed)
-			atlas.blit_rect(composed, Rect2i(0, 0, 80, 50), Vector2i(frame * 80, row * 50))
-	return ImageTexture.create_from_image(atlas)
-
+# Aim and fire use complete, independently illustrated frames from disk.
+# No facial compositing, stretching or idle-silhouette substitution.
 func proportioned_action_art_ok() -> bool:
 	var idle: Image = MASCOT_FRAME_ATLAS.get_image()
 	if idle == null:
@@ -1139,26 +1095,33 @@ func proportioned_action_art_ok() -> bool:
 		return false
 	for action in ["aim", "fire"]:
 		var texture: Texture2D = mascot_texture(action)
-		if texture == null:
+		if texture == null or texture.get_size() != Vector2(480, 100):
 			return false
 		var art: Image = texture.get_image()
 		if art == null:
 			return false
+		if art.is_compressed() and art.decompress() != OK:
+			return false
 		for row in range(2):
+			var reference: Rect2 = mascot_visible_bounds(idle, mascot_source("idle", row, 0))
 			for frame in range(6):
-				var changed: int = 0
-				for y in range(50):
-					for x in range(80):
-						var base: Color = idle.get_pixel(x, row * 100 + y)
-						var pixel: Color = art.get_pixel(frame * 80 + x, row * 50 + y)
-						if absf(base.a - pixel.a) > .005:
-							return false
-						if base.a > .85 and (absf(base.r - pixel.r) + absf(base.g - pixel.g) + absf(base.b - pixel.b)) > .05:
-							changed += 1
-				if changed < 8:
+				var bounds: Rect2 = mascot_visible_bounds(art, mascot_source(action, row, frame))
+				if not bounds.has_area() or absf(bounds.size.y - reference.size.y) > 10.0 or absf(bounds.size.x - reference.size.x) > 20.0:
+					return false
+				if absf(bounds.end.y - reference.end.y) > 5.0 or absf(bounds.get_center().x - reference.get_center().x) > 10.0:
 					return false
 				if mascot_registered.get(mascot_frame_key(action, row, frame)) != mascot_registered.get(mascot_frame_key("idle", row, 0)):
 					return false
+				if frame > 0:
+					var changed: int = 0
+					for y in range(50):
+						for x in range(80):
+							var a: Color = art.get_pixel(frame * 80 + x, row * 50 + y)
+							var b: Color = art.get_pixel((frame - 1) * 80 + x, row * 50 + y)
+							if absf(a.a - b.a) > .08 or (minf(a.a, b.a) > .3 and absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > .12):
+								changed += 1
+					if changed < 10:
+						return false
 	return true
 
 
@@ -1182,7 +1145,8 @@ func mascot_action_frame(action: String, age: float) -> int:
 			return 0
 		if t < .24:
 			return 1
-		return 2 + mini(3, int(fposmod(t - .24, 1.2) / .30))
+		var phase: int = mini(5, int(fposmod(t - .24, 1.8) / .30))
+		return 2 + (phase if phase <= 3 else 6 - phase)
 	var step: float = .07 if action == "fire" else (.10 if action == "miss" else .15)
 	return mini(5, int(t / step))
 
@@ -1315,7 +1279,9 @@ func draw_mascot_display(p: Vector2, row: int) -> bool:
 		return false
 	var previous: Dictionary = mascot_previous[row]
 	var t: float = smoothstep(0.0, MASCOT_TRANSITION, mascot_transition_age[row])
-	if t < 1.0 and not previous.is_empty():
+	# Single illustrated poses avoid double faces during aiming and flight.
+	var single_pose: bool = action in ["aim", "fire"] or str(previous.get("action", "")) in ["aim", "fire"]
+	if t < 1.0 and not previous.is_empty() and not single_pose:
 		draw_registered_mascot(p, row, str(previous["action"]), int(previous["frame"]), 1.0, 1.0 - t)
 		return draw_registered_mascot(p, row, action, int(current["frame"]), 1.0, t)
 	return draw_registered_mascot(p, row, action, int(current["frame"]))
