@@ -17,6 +17,8 @@ const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 const MASCOT_MOTION_FRAMES: int = 16
 const MASCOT_FRAME_ATLAS: Texture2D = preload("res://art/mascot-frames.webp")
 const MASCOT_FRAME_COUNT: int = 6
+const MASCOT_REACTION_FRAME_PATH: String = "res://art/mascot-focus-defeat.webp"
+var mascot_reaction_frame_atlas: Texture2D
 var mascot_meshes: Array[ArrayMesh] = []
 var mascot_blink_textures: Array[Texture2D] = []
 var mascot_match: int = 0
@@ -83,6 +85,10 @@ func _ready() -> void:
 	make_bubble_textures()
 	make_mascot_meshes()
 	make_mascot_blinks()
+	if ResourceLoader.exists(MASCOT_REACTION_FRAME_PATH):
+		mascot_reaction_frame_atlas = load(MASCOT_REACTION_FRAME_PATH) as Texture2D
+		if mascot_reaction_frame_atlas != null and mascot_reaction_frame_atlas.get_size() != Vector2(480, 200):
+			mascot_reaction_frame_atlas = null
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -1052,6 +1058,48 @@ func draw_illustrated_mascot(p: Vector2, row: int, frame: int, celebration: bool
 	draw_texture_rect_region(MASCOT_FRAME_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+# Illustrated focus and defeat have their own timing. The approved idle and
+# celebration atlas and timing remain untouched.
+func illustrated_reaction_frame(age: float, row: int, pose: int, result_screen: bool = false) -> int:
+	var t: float = maxf(0.0, age)
+	if pose == 1:
+		var period: float = 3.1 if row == 0 else 2.6
+		t = fposmod(t, period)
+		if t < .11:
+			return 0
+		if t < .23:
+			return 1
+		if t < period - .45:
+			return 2
+		if t < period - .34:
+			return 3
+		if t < period - .18:
+			return 4
+		return 5
+	if t < .10:
+		return 0
+	if t < .22:
+		return 1
+	if t < .37:
+		return 2
+	if t < .51:
+		return 3
+	if result_screen:
+		return 2
+	if t < .60:
+		return 4
+	return 5
+
+func draw_illustrated_reaction(p: Vector2, row: int, pose: int, age: float, result_screen: bool = false, display_scale: float = 1.0) -> void:
+	var frame: int = illustrated_reaction_frame(age, row, pose, result_screen)
+	var atlas_row: int = row * 2 + (1 if pose == 3 else 0)
+	var cell_size: Vector2 = mascot_reaction_frame_atlas.get_size() / Vector2(6, 4)
+	var source := Rect2(Vector2(float(frame), float(atlas_row)) * cell_size, cell_size)
+	var dims := Vector2(102, 63.75) * display_scale
+	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
+	draw_texture_rect_region(mascot_reaction_frame_atlas, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func draw_mascot(p: Vector2, row: int) -> void:
 	var pose: int = mascot_visual_pose[row]
 	var position: Vector2 = p + mascot_offsets[row]
@@ -1068,7 +1116,10 @@ func draw_mascot(p: Vector2, row: int) -> void:
 		var illustrated: int = illustrated_frame(age, row, celebration, state == "clear")
 		draw_illustrated_mascot(p, row, illustrated, celebration)
 		return
-	# Focus and defeat retain the existing art pending their illustrated sequences.
+	if mascot_reaction_frame_atlas != null and (pose == 1 or pose == 3):
+		draw_illustrated_reaction(p, row, pose, mascot_pose_age[row])
+		return
+	# Keep a safe fallback until the new illustrated atlas is present.
 	var shape: Vector2 = mascot_scales[row]
 	# Flint always faces inward on the right, including during celebrations.
 	if row == 1:
@@ -1115,6 +1166,9 @@ func result_mascot(p: Vector2, row: int, won: bool) -> void:
 		return
 	var pose: int = 3
 	var age: float = maxf(0.0, result_age - float(row) * .14)
+	if mascot_reaction_frame_atlas != null:
+		draw_illustrated_reaction(p, row, pose, age, true, .90)
+		return
 	var hop: float = absf(sin(age * (7.0 if row == 0 else 10.0))) * 7.0 * maxf(.25, 1.0 - age * .25) if won else 0.0
 	var scale_amount: float = .90 + .05 * sin(age * 5.0) if won else .87
 	var shape := Vector2(scale_amount * (-1.0 if row == 1 else 1.0), scale_amount)
@@ -1396,6 +1450,10 @@ func run_self_test() -> void:
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
 	success = success and MASCOT_FRAME_ATLAS.get_size() == Vector2(480, 200)
+	success = success and illustrated_reaction_frame(0.0, 0, 1) == 0 and illustrated_reaction_frame(.5, 1, 1) == 2
+	success = success and illustrated_reaction_frame(2.25, 1, 1) == 3 and illustrated_reaction_frame(2.25, 0, 1) == 2
+	success = success and illustrated_reaction_frame(.45, 0, 3) == 3 and illustrated_reaction_frame(.8, 1, 3) == 5
+	success = success and illustrated_reaction_frame(2.0, 0, 3, true) == 2
 	success = success and illustrated_frame(0.0, 0, true) == 0 and illustrated_frame(.5, 1, true) == 3
 	success = success and illustrated_frame(2.0, 0, true) == 5 and illustrated_frame(1.7, 1, true, true) == 0
 	success = success and illustrated_frame(0.0, 0, false) == 0 and illustrated_frame(3.09, 0, false) == 3
