@@ -518,7 +518,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		return
 	board[cell] = loaded
 	mascot_match = resolve(cell)
-	mascot_reaction_time = 0.65 if mascot_match == 0 else (1.5 if mascot_match >= 5 else 0.85)
+	mascot_reaction_time = 0.65 if mascot_match == 0 else (1.50 if mascot_match >= 5 else 1.18)
 	mascot_reaction_duration = mascot_reaction_time
 	for row in range(2):
 		mascot_pose_age[row] = 0.0
@@ -833,7 +833,7 @@ func mascot_pose() -> int:
 		return 2
 	if state == "lose":
 		return 3
-	if mascot_reaction_time > 0.0 and mascot_match >= 5:
+	if mascot_reaction_time > 0.0 and mascot_match >= 3:
 		return 2
 	if timer_started and countdown <= 3.0:
 		return 1
@@ -847,6 +847,11 @@ func mascot_pose() -> int:
 func mascot_character_pose(row: int) -> int:
 	if state != "play":
 		return mascot_pose()
+	# Let each completed match play the existing illustrated cheer for BOTH
+	# mascots, even when the player immediately begins aiming again.
+	# A new resolved shot can still replace the reaction without locking input.
+	if mascot_reaction_time > 0.0 and mascot_match >= 3:
+		return 2
 	if timer_started and countdown <= 3.0:
 		return 1
 	if ceiling_flash > .04:
@@ -855,10 +860,6 @@ func mascot_character_pose(row: int) -> int:
 		return 1
 	if mascot_reaction_time > 0.0:
 		var elapsed: float = mascot_reaction_duration - mascot_reaction_time
-		if row == 1 and elapsed < .12:
-			return 1
-		if row == 1 and mascot_match >= 3:
-			return 2
 		if row == 0 and mascot_match == 0 and elapsed > .38:
 			return 0
 	return mascot_pose()
@@ -1065,6 +1066,9 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	if pose == 0 or pose == 2:
 		var celebration: bool = pose == 2
 		var age: float = mascot_pose_age[row] if celebration else mascot_clock
+		# Flint starts first; Lira follows a beat later. Idle timing is unchanged.
+		if celebration and state == "play":
+			age = maxf(0.0, mascot_reaction_duration - mascot_reaction_time - (.10 if row == 0 else 0.0))
 		var illustrated: int = illustrated_frame(age, row, celebration, state == "clear")
 		draw_illustrated_mascot(p, row, illustrated, celebration)
 		return
