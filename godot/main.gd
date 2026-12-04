@@ -15,6 +15,13 @@ const MAX_POP_PARTICLES: int = 240
 const BG := Color("#10182d")
 const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 var mascot_match: int = 0
+var mascot_reaction_time: float = 0.0
+var mascot_clock: float = 0.0
+var mascot_visual_pose: Array[int] = [0, 0]
+var mascot_pose_age: Array[float] = [0.0, 0.0]
+var mascot_offsets: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var mascot_scales: Array[Vector2] = [Vector2.ONE, Vector2.ONE]
+var mascot_tilts: Array[float] = [0.0, 0.0]
 var board: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var level: int = 1
@@ -228,6 +235,14 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 func start_level() -> void:
 	stop_sound("draw")
 	mascot_match = 0
+	mascot_reaction_time = 0.0
+	mascot_clock = 0.0
+	for row in range(2):
+		mascot_visual_pose[row] = 0
+		mascot_pose_age[row] = 0.0
+		mascot_offsets[row] = Vector2.ZERO
+		mascot_scales[row] = Vector2.ONE
+		mascot_tilts[row] = 0.0
 	make_arcade_backdrop()
 	bow_draw = 0.0
 	board.clear()
@@ -486,6 +501,9 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		return
 	board[cell] = loaded
 	mascot_match = resolve(cell)
+	mascot_reaction_time = 0.65 if mascot_match == 0 else (1.5 if mascot_match >= 5 else 0.85)
+	for row in range(2):
+		mascot_pose_age[row] = 0.0
 	if board.is_empty():
 		state = "clear"
 		score += 100 * level
@@ -541,6 +559,7 @@ func _physics_process(delta: float) -> void:
 		if score_fx[i]["t"] <= 0.0:
 			score_fx.remove_at(i)
 	notice_time = maxf(0, notice_time - delta)
+	update_mascots(delta)
 	queue_redraw()
 
 # Bake the glossy bubble art once, instead of rebuilding hundreds of
@@ -795,48 +814,86 @@ func mascot_pose() -> int:
 		return 2
 	if state == "lose":
 		return 3
+	if mascot_reaction_time > 0.0 and mascot_match >= 5:
+		return 2
 	if timer_started and countdown <= 3.0:
 		return 1
-	if notice_time > 0.0 and mascot_match >= 5:
-		return 2
-	if notice_time > 0.0 and mascot_match >= 3:
-		return 0
 	if aiming or flying:
 		return 1
+	if mascot_reaction_time > 0.0 and mascot_match == 0:
+		return 3
 	return 0
 
+# Drive movement independently for each illustrated character. No game state
+# or random number generator is changed by cosmetic animation.
+func update_mascots(delta: float) -> void:
+	mascot_clock += delta
+	mascot_reaction_time = maxf(0.0, mascot_reaction_time - delta)
+	var desired: int = mascot_pose()
+	var blend: float = 1.0 - exp(-delta * 15.0)
+	for row in range(2):
+		if mascot_visual_pose[row] != desired:
+			mascot_visual_pose[row] = desired
+			mascot_pose_age[row] = 0.0
+		else:
+			mascot_pose_age[row] += delta
+		var age: float = mascot_pose_age[row]
+		var phase: float = mascot_clock * (3.1 if row == 0 else 4.5) + float(row) * 1.7
+		var inward: float = 1.0 if row == 0 else -1.0
+		var offset := Vector2(sin(phase * .65) * .8, sin(phase) * (1.0 if row == 0 else 2.1))
+		var shape := Vector2(1.0 + sin(phase) * .012, 1.0 - sin(phase) * .012)
+		var tilt: float = sin(phase * .55) * .018
+		if desired == 2:
+			# Two energetic hops on a combo; victory settles into a slower cheer.
+			var cheer: float = absf(sin(age * 9.0 + float(row) * .4)) * maxf(.28 if state == "clear" else 0.0, 1.0 - age / 1.25)
+			offset.y -= cheer * (5.2 if row == 0 else 7.0)
+			shape += Vector2(-.055, .08) * cheer
+			tilt += sin(age * 9.0) * .06 * cheer
+		elif desired == 1:
+			# The characters lean in toward the launch and tilt with shot height.
+			var target_y: float = shot_pos.y if flying else (LAUNCH.y + aim.y * 180.0 if aiming else 190.0)
+			var look: float = clampf((target_y - (300.0 if row == 0 else 151.0)) / 150.0, -1.0, 1.0)
+			offset.x += inward * 3.2
+			offset.y += look * 2.0
+			tilt += inward * look * .055
+			if timer_started and countdown <= 3.0:
+				offset.x += sin(phase * 3.5) * 1.4
+		elif desired == 3:
+			# A short recoil on a miss, then a slow disappointed slump.
+			offset.y += 2.2 + maxf(0.0, 1.0 - age * 3.0) * 2.0
+			shape += Vector2(.035, -.045)
+			tilt -= inward * .045
+		elif mascot_reaction_time > 0.0 and mascot_match >= 3:
+			var nod: float = sin(age * 13.0) * maxf(0.0, 1.0 - age / .8)
+			offset.y -= nod * 3.0
+			tilt += inward * nod * .05
+		mascot_offsets[row] = mascot_offsets[row].lerp(offset, blend)
+		mascot_scales[row] = mascot_scales[row].lerp(shape, blend)
+		mascot_tilts[row] = lerpf(mascot_tilts[row], tilt, blend)
+
 func draw_mascot(p: Vector2, row: int) -> void:
-	var pose: int = mascot_pose()
-	var t: float = float(Time.get_ticks_msec()) * .001 + float(row) * .62
-	var bob: float = sin(t * 2.8) * 1.1
-	var pulse: float = 1.0 + sin(t * 2.8) * .012
-	if pose == 2:
-		bob = -absf(sin(t * 8.0)) * 4.5
-		pulse = 1.0 + absf(sin(t * 8.0)) * .045
-	elif pose == 1:
-		bob = sin(t * 5.2) * 1.5
-	elif pose == 3:
-		bob = 2.0 + sin(t * 1.7) * .6
-	var dims := Vector2(108, 67.5) * pulse
-	var position := p + Vector2(0, bob)
-	var rect := Rect2(position - dims * .5, dims)
+	var pose: int = mascot_visual_pose[row]
+	var position: Vector2 = p + mascot_offsets[row]
+	var dims := Vector2(102, 63.75)
 	var atlas_size: Vector2 = MASCOT_ATLAS.get_size()
 	var cell_size := atlas_size / Vector2(4, 2)
 	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
-	arcade_panel(rect.grow(3), Color("#21182f"), border_color)
-	# Flint is on the right: mirror only his artwork so he watches the board.
+	# Keep the frame stationary; only the character art moves.
+	arcade_panel(Rect2(p - Vector2(59, 37), Vector2(118, 74)), Color("#21182f"), border_color)
+	var shape: Vector2 = mascot_scales[row]
+	# Flint always faces inward on the right, including during celebrations.
 	if row == 1:
-		draw_set_transform(position, 0.0, Vector2(-1.0, 1.0))
-		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	else:
-		draw_texture_rect_region(MASCOT_ATLAS, rect, source, Color.WHITE, false, true)
+		shape.x *= -1.0
+	draw_set_transform(position, mascot_tilts[row], shape)
+	draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if pose == 2:
+		var t: float = mascot_clock + float(row) * .62
 		var glow := Color("#ffdf7c")
 		glow.a = .65 + .25 * sin(t * 7.0)
-		sparkle(position + Vector2(-49, -26), 4.0, glow)
-		sparkle(position + Vector2(49, -25), 3.0, glow)
+		sparkle(p + Vector2(-49, -26), 4.0, glow)
+		sparkle(p + Vector2(49, -25), 3.0, glow)
 
 func draw_guide() -> void:
 	var p: Vector2 = LAUNCH
