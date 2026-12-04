@@ -17,10 +17,10 @@ const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 const MASCOT_MOTION_FRAMES: int = 16
 const MASCOT_FRAME_ATLAS: Texture2D = preload("res://art/mascot-frames.webp")
 const MASCOT_FRAME_COUNT: int = 6
-# Optional new artwork: one 480x100 transparent WebP per action, six
+# Illustrated action artwork: one 480x100 transparent WebP per action, six
 # 80x50 cells per row, Lira top / Flint bottom, both facing right.
-# Keep original idle and match celebration atlases untouched.
-const MASCOT_ACTIONS = ["aim", "fire", "miss", "victory", "defeat"]
+# Victory deliberately reuses the approved illustrated celebration atlas.
+const MASCOT_ACTIONS = ["aim", "fire", "miss", "defeat"]
 var mascot_action_art: Dictionary = {}
 var mascot_action_name: Array[String] = ["", ""]
 var mascot_action_age: Array[float] = [0.0, 0.0]
@@ -1638,7 +1638,13 @@ func run_self_test() -> void:
 			for i in range(0, pcm.size(), 2):
 				peak = maxi(peak, absi(pcm.decode_s16(i)))
 			success = success and peak > 500 and peak < 28000 and absi(pcm.decode_s16(pcm.size() - 2)) < 20
-	# Verify action frame timing independently of optional artwork.
+	# Verify all required action artwork is present and actually loaded.
+	var action_art_ok: bool = mascot_action_art.size() == MASCOT_ACTIONS.size()
+	for action in MASCOT_ACTIONS:
+		action_art_ok = action_art_ok and mascot_action_art.has(action)
+	print("BUBBLE_FORGE_ACTION_ART_TEST: ", "PASS" if action_art_ok else "FAIL")
+	success = success and action_art_ok
+	# Verify action frame timing independently of artwork.
 	success = success and mascot_action_frame("aim", 0.0) == 0 and mascot_action_frame("aim", .18) == 1 and mascot_action_frame("aim", .30) == 2
 	success = success and mascot_action_frame("fire", .15) == 2 and mascot_action_frame("fire", 2.0) == 5
 	success = success and mascot_action_frame("miss", .25) == 2 and mascot_action_frame("defeat", 2.0) == 5
