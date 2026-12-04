@@ -14,6 +14,8 @@ const POP_PARTICLES: int = 10
 const MAX_POP_PARTICLES: int = 240
 const BG := Color("#10182d")
 const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
+const MASCOT_MOTION_FRAMES: int = 16
+var mascot_meshes: Array[ArrayMesh] = []
 var mascot_match: int = 0
 var mascot_reaction_time: float = 0.0
 var mascot_clock: float = 0.0
@@ -71,6 +73,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	make_bubble_textures()
+	make_mascot_meshes()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -871,6 +874,59 @@ func update_mascots(delta: float) -> void:
 		mascot_scales[row] = mascot_scales[row].lerp(shape, blend)
 		mascot_tilts[row] = lerpf(mascot_tilts[row], tilt, blend)
 
+
+# Precompute a small texture-mapped mesh cycle for every approved portrait.
+# Pin the portrait edges and face; deform only the hair and wing regions.
+# No new texture uploads or per-frame mesh allocations on mobile.
+func make_mascot_meshes() -> void:
+	mascot_meshes.clear()
+	var atlas_size: Vector2 = MASCOT_ATLAS.get_size()
+	var cell_size: Vector2 = atlas_size / Vector2(4, 2)
+	const COLS: int = 12
+	const ROWS: int = 8
+	var indices := PackedInt32Array()
+	for y in range(ROWS):
+		for x in range(COLS):
+			var a: int = y * (COLS + 1) + x
+			var b: int = a + 1
+			var c: int = a + COLS + 1
+			var d: int = c + 1
+			indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	for row in range(2):
+		for pose in range(4):
+			for frame in range(MASCOT_MOTION_FRAMES):
+				var phase: float = TAU * float(frame) / float(MASCOT_MOTION_FRAMES)
+				var points := PackedVector2Array()
+				var uvs := PackedVector2Array()
+				for y in range(ROWS + 1):
+					for x in range(COLS + 1):
+						var u: float = float(x) / float(COLS)
+						var v: float = float(y) / float(ROWS)
+						var pin: float = sin(PI * u) * sin(PI * v)
+						var motion := Vector2.ZERO
+						if row == 0:
+							# The illustrated hair trails behind Lira's face.
+							var hair: float = exp(-pow((u - .22) / .17, 2.0) - pow((v - .62) / .28, 2.0)) * pin
+							motion = Vector2(sin(phase - v * 1.8) * 3.5, cos(phase - v * 1.8) * 2.0) * hair
+						else:
+							# Flint's wings are on the outside of the torso.
+							var wing: float = (exp(-pow((u - .18) / .16, 2.0) - pow((v - .77) / .22, 2.0)) + exp(-pow((u - .82) / .14, 2.0) - pow((v - .77) / .22, 2.0))) * pin
+							var spread: float = -1.0 if u < .5 else 1.0
+							motion = Vector2(spread * sin(phase) * 6.0, -sin(phase) * 7.0) * wing
+						var amplitude: float = 1.5 if pose == 2 else (.65 if pose == 3 else 1.0)
+						points.append((Vector2(u, v) - Vector2(.5, .5)) * Vector2(102, 63.75) + motion * amplitude)
+						# Half-texel inset prevents sampling the neighboring expression.
+						var pixel: Vector2 = Vector2(float(pose), float(row)) * cell_size + Vector2(.5, .5) + Vector2(u, v) * (cell_size - Vector2.ONE)
+						uvs.append(pixel / atlas_size)
+				var arrays: Array = []
+				arrays.resize(Mesh.ARRAY_MAX)
+				arrays[Mesh.ARRAY_VERTEX] = points
+				arrays[Mesh.ARRAY_TEX_UV] = uvs
+				arrays[Mesh.ARRAY_INDEX] = indices
+				var mesh := ArrayMesh.new()
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
+				mascot_meshes.append(mesh)
+
 func draw_mascot(p: Vector2, row: int) -> void:
 	var pose: int = mascot_visual_pose[row]
 	var position: Vector2 = p + mascot_offsets[row]
@@ -886,7 +942,13 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	if row == 1:
 		shape.x *= -1.0
 	draw_set_transform(position, mascot_tilts[row], shape)
-	draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	var rate: float = (1.9 if row == 0 else 2.8) * (1.75 if pose == 2 else (.55 if pose == 3 else 1.0))
+	var frame: int = int(mascot_clock * rate * float(MASCOT_MOTION_FRAMES)) % MASCOT_MOTION_FRAMES
+	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
+	if mesh_index < mascot_meshes.size() and mascot_meshes[mesh_index].get_surface_count() > 0:
+		draw_mesh(mascot_meshes[mesh_index], MASCOT_ATLAS)
+	else:
+		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if pose == 2:
 		var t: float = mascot_clock + float(row) * .62
@@ -1121,6 +1183,14 @@ func run_self_test() -> void:
 	board[Vector2i(0, 2)] = 1
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
+	success = success and mascot_meshes.size() == 8 * MASCOT_MOTION_FRAMES
+	if mascot_meshes.size() == 8 * MASCOT_MOTION_FRAMES:
+		for mesh in mascot_meshes:
+			success = success and mesh.get_surface_count() == 1
+		if success:
+			var still: Array = mascot_meshes[0].surface_get_arrays(0)
+			var moving: Array = mascot_meshes[4].surface_get_arrays(0)
+			success = success and still[Mesh.ARRAY_VERTEX] != moving[Mesh.ARRAY_VERTEX]
 	success = success and mascot_pose() == 0
 	success = success and falling_bubbles.size() == 1 and burst.size() == 3 * POP_PARTICLES and drop_notice == "DROP +20"
 	if falling_bubbles.size() == 1:
