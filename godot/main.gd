@@ -691,13 +691,18 @@ func stage_color(i: int) -> Color:
 
 func make_arcade_backdrop() -> void:
 	var img := Image.create(320, 180, false, Image.FORMAT_RGBA8)
+	var deep: Color = stage_color(0).darkened(.55)
+	var light: Color = stage_color(1).darkened(.17)
 	for y in range(180):
 		for x in range(320):
 			var p := Vector2(float(x) / 320.0, float(y) / 180.0)
-			var q := (p - Vector2(0.50, 0.70)) * Vector2(1.65, 1.0)
-			var glow: float = exp(-q.length_squared() * 5.2)
-			var grain: float = sin(float(x) * 1.79 + float(y) * 2.57) * 0.012
-			var col: Color = stage_color(0).lerp(stage_color(1), clampf(glow * 0.86 + grain, 0.0, 1.0))
+			var q := (p - Vector2(.50, .54)) * Vector2(1.6, 1.0)
+			var glow: float = exp(-q.length_squared() * 9.0)
+			var side: float = exp(-pow((p.x - .13) * 8.0, 2.0)) + exp(-pow((p.x - .87) * 8.0, 2.0))
+			var haze: float = exp(-pow((p.y - .79) * 5.0, 2.0)) * .12
+			var grain: float = sin(float(x) * 1.79 + float(y) * 2.57) * .005
+			var col: Color = deep.lerp(light, clampf(glow * .52 + haze + grain, 0.0, 1.0))
+			col = col.lerp(stage_color(4).darkened(.60), side * .12 * exp(-pow((p.y - .67) * 3.5, 2.0)))
 			img.set_pixel(x, y, col)
 	arcade_backdrop = ImageTexture.create_from_image(img)
 
@@ -716,94 +721,44 @@ const STAGE_NAMES = ["CRYSTAL VAULT", "MOLTEN DEPTHS", "FROST HALL", "VERDANT RU
 
 # Distinct environment silhouettes, rendered behind the bubbles only.
 func stage_landscape() -> void:
+	# Receding masonry, atmospheric silhouettes, low contrast behind the board.
 	var theme: int = (level - 1) % STAGE_NAMES.size()
-	var stone: Color = stage_color(2)
-	var jewel: Color = stage_color(3)
-	var t: float = float(Time.get_ticks_msec() % 120000) * .001
-	var shadow: Color = stone.darkened(.32)
-	var edge: Color = jewel
-	edge.a = .29
-	var accent: Color = jewel
-	accent.a = .13
-	match theme:
-		0:
-			# Crystal vault: towering faceted mineral formations and a distant arch.
-			draw_arc(Vector2(320, 172), 126, PI, TAU, 48, shadow, 15.0, true)
-			draw_arc(Vector2(320, 172), 120, PI, TAU, 48, edge, 1.5, true)
-			for j in range(7):
-				var x: float = 177.0 + float(j) * 47.0
-				var h: float = 39.0 + float((j * 3 + 2) % 5) * 16.0
-				var foot := Vector2(x, 288.0)
-				var tip := foot + Vector2(5.0, -h)
-				draw_colored_polygon(PackedVector2Array([foot + Vector2(-15, 0), tip, foot]), shadow)
-				draw_colored_polygon(PackedVector2Array([foot, tip, foot + Vector2(15, 0)]), accent)
-				draw_line(tip, foot, edge, 1.0, true)
-		1:
-			# Molten depths: jagged basalt shelves and flowing lava below.
-			for j in range(6):
-				var x: float = 170.0 + float(j) * 57.0
-				var h: float = 35.0 + float((j * 7) % 4) * 18.0
-				draw_colored_polygon(PackedVector2Array([Vector2(x - 19, 287), Vector2(x + 8, 287 - h), Vector2(x + 27, 287)]), shadow)
-			for j in range(3):
-				var line := PackedVector2Array()
-				for k in range(33):
-					var x: float = 153.0 + float(k) * 10.4
-					var y: float = 270.0 + float(j) * 8.0 + sin(float(k) * .55 + t * .85 + float(j)) * 4.0
-					line.append(Vector2(x, y))
-				draw_polyline(line, accent, 7.0, true)
-				draw_polyline(line, edge, 1.6, true)
-		2:
-			# Frost hall: frozen pillars and long hanging icicles.
-			for j in range(6):
-				var x: float = 175.0 + float(j) * 58.0
-				var h: float = 50.0 + float((j * 5 + 1) % 4) * 22.0
-				draw_rect(Rect2(x - 8.0, 42, 16, 238), shadow)
-				draw_line(Vector2(x - 5, 44), Vector2(x - 5, 279), accent, 2.0, true)
-				draw_colored_polygon(PackedVector2Array([Vector2(x - 12, 38), Vector2(x + 12, 38), Vector2(x + 3, 38 + h)]), accent)
-				draw_line(Vector2(x - 12, 38), Vector2(x + 3, 38 + h), edge, 1.0, true)
-			draw_arc(Vector2(320, 218), 75, PI, TAU, 40, edge, 2.0, true)
-		3:
-			# Verdant ruins: stone colonnade and hanging vines.
-			for j in range(4):
-				var x: float = 188.0 + float(j) * 88.0
-				draw_rect(Rect2(x - 13, 112, 26, 169), shadow)
-				draw_rect(Rect2(x - 19, 105, 38, 9), stone.darkened(.2))
-				draw_rect(Rect2(x - 19, 279, 38, 9), stone.darkened(.2))
-			for j in range(5):
-				var vine := PackedVector2Array()
-				for k in range(15):
-					var p := Vector2(177.0 + float(j) * 69.0 + sin(float(k) * .65 + float(j) + t * .2) * 10.0, 37.0 + float(k) * 9.0)
-					vine.append(p)
-					if k % 3 == 1:
-						draw_circle(p + Vector2(5.0 if k % 2 == 0 else -5.0, 1.0), 3.7, accent)
-				draw_polyline(vine, edge, 2.0, true)
-		4:
-			# Arcane gate: a rotating runic portal and concentric glyphs.
-			var p := Vector2(320, 167)
-			draw_circle(p, 95, shadow)
-			for j in range(3):
-				draw_arc(p, 58.0 + float(j) * 18.0, t * .10 + float(j), t * .10 + float(j) + TAU * .88, 48, edge, 2.0, true)
-			for j in range(12):
-				var a: float = TAU * float(j) / 12.0 + t * .08
-				var q: Vector2 = p + Vector2.from_angle(a) * 83.0
-				draw_line(q - Vector2.from_angle(a + PI / 2.0) * 4.0, q + Vector2.from_angle(a + PI / 2.0) * 4.0, edge, 2.0, true)
-				draw_circle(p + Vector2.from_angle(a) * 68.0, 2.0, accent)
-		5:
-			# Ancient forge: monumental wheels, spokes and metalwork.
-			for j in range(2):
-				var p := Vector2(236.0 + float(j) * 168.0, 170.0)
-				draw_circle(p, 62.0, shadow)
-				draw_arc(p, 59.0, 0.0, TAU, 48, edge, 3.0, true)
-				draw_arc(p, 42.0, 0.0, TAU, 36, accent, 6.0, true)
-				for k in range(12):
-					var a: float = TAU * float(k) / 12.0 + t * (.13 if j == 0 else -.13)
-					var v := Vector2.from_angle(a)
-					draw_line(p + v * 12.0, p + v * 51.0, edge, 3.0, true)
-					draw_line(p + v * 59.0, p + v * 68.0, edge, 5.0, true)
-				draw_circle(p, 13.0, stone)
-			draw_rect(Rect2(277, 254, 86, 30), shadow)
-			draw_rect(Rect2(291, 262, 58, 17), accent)
-			draw_line(Vector2(291, 263), Vector2(349, 263), edge, 2.0, true)
+	var stone: Color = stage_color(2).darkened(.62)
+	var trim: Color = stage_color(3)
+	trim.a = .12
+	var mist: Color = stage_color(1)
+	mist.a = .12
+	for layer in range(3):
+		var x: float = 196.0 + float(layer) * 23.0
+		var y: float = 139.0 + float(layer) * 19.0
+		var rad: float = 320.0 - x
+		var shade: Color = stone.lightened(float(layer) * .035)
+		draw_arc(Vector2(320, y), rad, PI, TAU, 64, shade, 9.0, true)
+		draw_arc(Vector2(320, y), rad - 5.0, PI, TAU, 64, trim, .8, true)
+		for side in [-1, 1]:
+			var px: float = 320.0 + float(side) * rad
+			draw_rect(Rect2(px - 4.0, y, 8.0, 290.0 - y), shade)
+			draw_line(Vector2(px - 4, y), Vector2(px - 4, 289), trim, .8, true)
+	for i in range(6):
+		var y: float = 241.0 + float(i) * 10.0
+		draw_line(Vector2(151, y), Vector2(489, y), Color(stone, .48), 1.0, true)
+	for j in range(7):
+		var x: float = 165.0 + float(j) * 50.0
+		var h: float = 14.0 + float((j * 7 + theme * 3) % 5) * 9.0
+		if theme == 0 or theme == 2:
+			crystal(Vector2(x, 289), h, 12.0 + float(j % 3) * 4.0, stone.lightened(.12))
+		elif theme == 1 or theme == 5:
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 16, 290), Vector2(x - 10, 290 - h), Vector2(x + 9, 290 - h * .8), Vector2(x + 19, 290)]), stone)
+		elif theme == 3:
+			draw_line(Vector2(x, 288), Vector2(x + 7, 288 - h), stone.lightened(.12), 2.0, true)
+			draw_circle(Vector2(x + 7, 288 - h), 7.0, mist)
+		else:
+			draw_arc(Vector2(320, 207), 39.0 + float(j) * 7.0, PI, TAU, 48, mist, .8, true)
+	# A soft ground-haze band creates separation from the launcher.
+	for j in range(9):
+		var fog: Color = stage_color(3)
+		fog.a = .012 * float(j + 1)
+		draw_rect(Rect2(151, 291 - float(j) * 3.0, 338, 3), fog)
 
 func cavern_art() -> void:
 	var rock: Color = stage_color(2)
@@ -813,20 +768,12 @@ func cavern_art() -> void:
 	for direction in [-1, 1]:
 		var sign_x: float = float(direction)
 		var wall: float = 320.0 + sign_x * 174.0
-		for j in range(7):
-			var y: float = 37.0 + float(j) * 37.0
-			var reach: float = maxf(5.0, 11.0 + 8.0 * sin(float(j) * 2.1 + float(level)))
-			var inner: float = wall - sign_x * reach
-			draw_colored_polygon(PackedVector2Array([Vector2(wall, y - 4), Vector2(inner, y + 6), Vector2(inner + sign_x * 4, y + 24), Vector2(wall, y + 39)]), rock.darkened(.22 + .09 * float(j % 3)))
-			draw_line(Vector2(inner, y + 6), Vector2(wall, y - 4), rock.lightened(.12), 1.1, true)
-		for j in range(3):
-			var x: float = wall - sign_x * (9.0 + float(j) * 8.0)
-			var h: float = 23.0 + float((j + level) % 3) * 10.0
-			var shimmer: float = .16 + .12 * sin(t * 2.0 + float(j) * 1.9 + sign_x)
-			crystal(Vector2(x, 301), h, 12.0, gem.darkened(.35).lightened(shimmer))
-			var glint: Color = gem.lightened(.7)
-			glint.a = pow(maxf(0.0, sin(t * 1.4 + float(j) * 2.3 + sign_x)), 5.0) * .72
-			sparkle(Vector2(x + 1.2, 301.0 - h), 3.0, glint)
+		var pillar: Color = rock.darkened(.67)
+		draw_rect(Rect2(wall - 4, 37, 8, 254), pillar)
+		draw_line(Vector2(wall - sign_x * 4, 38), Vector2(wall - sign_x * 4, 290), Color(gem, .19), 1.0, true)
+		for k in range(7):
+			var y: float = 49.0 + float(k) * 36.0
+			draw_line(Vector2(wall - 4, y), Vector2(wall + 4, y), Color(gem, .09), 1.0, true)
 		var torch := Vector2(wall - sign_x * 8.0, 250)
 		var flicker: float = sin(t * 9.0 + sign_x) * .65 + sin(t * 13.0 + sign_x * 2.0) * .35
 		for j in range(6, 0, -1):
@@ -869,12 +816,25 @@ func label_at(p: Vector2, value: String, size: int = 14, tint: Color = Color("#f
 	draw_string(font, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
 
 func arcade_panel(rect: Rect2, fill: Color, edge: Color) -> void:
-	draw_rect(Rect2(rect.position + Vector2(2, 3), rect.size), Color("#07091d"))
-	draw_rect(rect, edge)
-	draw_rect(rect.grow(-2.0), edge.darkened(0.50))
-	draw_rect(rect.grow(-4.0), fill)
-	draw_line(rect.position + Vector2(2, 1), rect.position + Vector2(rect.size.x - 2, 1), edge.lightened(0.58), 1.5)
-	draw_line(rect.position + Vector2(1, 3), rect.position + Vector2(1, rect.size.y - 3), edge.lightened(0.25), 1.0)
+	# Cut-corner dark enamel panels, fine metallic keyline and inset highlight.
+	var p: Vector2 = rect.position
+	var q: Vector2 = rect.end
+	var cut: float = minf(5.0, rect.size.y * .22)
+	var shape := PackedVector2Array([p + Vector2(cut, 0), Vector2(q.x - cut, p.y), Vector2(q.x, p.y + cut), q - Vector2(0, cut), q - Vector2(cut, 0), Vector2(p.x + cut, q.y), Vector2(p.x, q.y - cut), p + Vector2(0, cut)])
+	var shadow := PackedVector2Array()
+	for v in shape:
+		shadow.append(v + Vector2(0, 2))
+	draw_colored_polygon(shadow, Color("#080b14"))
+	draw_colored_polygon(shape, fill.darkened(.28))
+	shape.append(shape[0])
+	draw_polyline(shape, Color(edge.darkened(.20), .62), 1.0, true)
+	draw_line(p + Vector2(cut + 2, 2), Vector2(q.x - cut - 2, p.y + 2), Color(edge, .23), 1.0, true)
+
+func hud_text(x: float, y: float, value: String, size: int, tint: Color) -> void:
+	var font: Font = ThemeDB.fallback_font
+	var w: float = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string(font, Vector2(x - w * .5, y + 1), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("#090c17"))
+	draw_string(font, Vector2(x - w * .5, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
 
 func sparkle(p: Vector2, size: float, tint: Color) -> void:
 	var pts := PackedVector2Array([p + Vector2(0, -size), p + Vector2(size * .23, -size * .23), p + Vector2(size, 0), p + Vector2(size * .23, size * .23), p + Vector2(0, size), p + Vector2(-size * .23, size * .23), p + Vector2(-size, 0), p + Vector2(-size * .23, -size * .23)])
@@ -1469,25 +1429,23 @@ func _draw() -> void:
 	var cyan := Color("#48d9e8")
 	var violet := Color("#a277f0")
 	var edge: Color = stage_color(3)
-	# Cabinet fascia: layered metallic trims and decorative circuits.
-	arcade_panel(Rect2(5, 28, 137, 325), Color("#20284e"), edge)
-	arcade_panel(Rect2(498, 28, 137, 325), Color("#20284e"), edge)
-	for j in range(5):
-		var rad: float = 24.0 + float(j) * 14.0
-		draw_arc(Vector2(72, 182), rad, -PI * .82, PI * .82, 32, Color("#3b467a"), 1.0, true)
-		draw_arc(Vector2(568, 182), rad, PI * .18, PI * 1.82, 32, Color("#3b467a"), 1.0, true)
-	for j in range(8):
-		var y: float = 44.0 + float(j) * 42.0
-		sparkle(Vector2(15.0 + float(j % 2) * 6.0, y), 3.5, gold)
-		sparkle(Vector2(625.0 - float(j % 2) * 6.0, y), 3.5, gold)
-	arcade_panel(Rect2(142, 26, 356, 279), stage_color(0), edge)
+	# Quiet side rails and a recessed arena, rather than bright arcade borders.
+	var ink := Color("#101624")
+	var brass := Color("#bda27b")
+	arcade_panel(Rect2(5, 28, 137, 325), ink, brass)
+	arcade_panel(Rect2(498, 28, 137, 325), ink, brass)
+	for j in range(3):
+		var rad: float = 24.0 + float(j) * 12.0
+		draw_arc(Vector2(74, 300), rad, PI, TAU, 40, Color(brass, .12), 1.0, true)
+		draw_arc(Vector2(565, 151), rad, PI, TAU, 40, Color(brass, .12), 1.0, true)
+	arcade_panel(Rect2(142, 26, 356, 279), stage_color(0), brass)
 	if arcade_backdrop != null:
 		draw_texture_rect(arcade_backdrop, Rect2(151, 35, 338, 266), false)
 	stage_landscape()
 	cavern_art()
-	for j in range(3):
-		draw_line(Vector2(146 + j * 2, 35), Vector2(146 + j * 2, 294), edge.darkened(float(j) * .15), 1)
-		draw_line(Vector2(494 - j * 2, 35), Vector2(494 - j * 2, 294), edge.darkened(float(j) * .15), 1)
+	draw_line(Vector2(146, 35), Vector2(146, 294), Color(brass, .55), 1.0, true)
+	draw_line(Vector2(494, 35), Vector2(494, 294), Color(brass, .55), 1.0, true)
+
 	var urgent: bool = timer_started and countdown <= 3.0
 	var ceiling_color: Color = Color("#ff6074") if urgent or ceiling_flash > 0.0 else edge
 	draw_rect(Rect2(LEFT, 29, RIGHT - LEFT, TOP - R - 29), ceiling_color.darkened(.55))
@@ -1496,26 +1454,30 @@ func _draw() -> void:
 	for x in [LEFT, RIGHT]:
 		draw_circle(Vector2(x, LIMIT), 5, gold.darkened(.55))
 		draw_circle(Vector2(x, LIMIT), 3, Color("#ff7694"))
-	# Arcade marquee and compact, high contrast touch HUD.
-	arcade_panel(Rect2(146, 1, 348, 26), Color("#36234e"), gold)
-	label_at(Vector2(168, 20), "BUBBLE FORGE", 21, gold)
-	label_at(Vector2(402, 19), "STAGE %02d" % level, 12, Color("#fff1bd"))
-	label_at(Vector2(156, 316), STAGE_NAMES[(level - 1) % STAGE_NAMES.size()], 10, Color("#fff1bd"))
-	label_at(Vector2(20, 19), "1P", 18, Color("#ff789a"))
-	label_at(Vector2(56, 19), "%07d" % score, 17, cyan)
-	arcade_panel(Rect2(23, 48, 101, 68), Color("#17213f"), violet)
-	label_at(Vector2(34, 68), "SCORE", 13, Color("#e0b8ff"))
-	label_at(Vector2(32, 94), str(score), 22, Color("#fff5cf"))
-	arcade_panel(Rect2(23, 125, 101, 54), Color("#17213f"), gold)
-	label_at(Vector2(34, 144), "ROUND", 12, gold)
-	label_at(Vector2(34, 166), "%02d" % level, 20, Color("#fff5cf"))
-	label_at(Vector2(24, 205), "NEW ROW", 13, cyan)
-	var timer_color: Color = Color("#ff557b") if urgent else gold
-	label_at(Vector2(33, 231), "%02ds" % ceili(countdown), 23, timer_color)
-	draw_rect(Rect2(23, 240, 102, 8), Color("#090f2b"))
-	draw_rect(Rect2(25, 242, 98 * clampf(countdown / interval(), 0.0, 1.0), 4), timer_color)
+	# Clear hierarchy: title, location, score, stage and row timer.
+	var parchment := Color("#f6ead5")
+	var muted_gold := Color("#b8a38a")
+	arcade_panel(Rect2(146, 1, 348, 26), ink, brass)
+	hud_text(320, 19, "B U B B L E   F O R G E", 15, parchment)
+	hud_text(74, 19, "S C O R E", 10, muted_gold)
+	hud_text(566, 19, "S T A G E   %02d" % level, 11, muted_gold)
+	hud_text(219, 319, STAGE_NAMES[(level - 1) % STAGE_NAMES.size()], 10, muted_gold)
+	arcade_panel(Rect2(16, 48, 115, 69), ink.lightened(.05), brass)
+	hud_text(74, 66, "TOTAL SCORE", 10, muted_gold)
+	var score_value: String = str(score)
+	hud_text(74, 96, score_value, 23 if score_value.length() < 7 else 17, parchment)
+	draw_line(Vector2(35, 105), Vector2(112, 105), Color(brass, .18), 1.0, true)
+	arcade_panel(Rect2(16, 125, 115, 54), ink.lightened(.05), brass)
+	hud_text(74, 142, "ROUND", 10, muted_gold)
+	hud_text(74, 165, "%02d" % level, 22, parchment)
+	hud_text(74, 202, "NEXT ROW", 10, muted_gold)
+	var timer_color: Color = Color("#ff6878") if urgent else Color("#f3c784")
+	hud_text(74, 228, "%02ds" % ceili(countdown), 24, timer_color)
+	draw_rect(Rect2(23, 239, 102, 5), Color("#090d17"))
+	draw_rect(Rect2(23, 239, 102 * clampf(countdown / interval(), 0.0, 1.0), 5), timer_color)
 	draw_mascot(Vector2(74, 300), 0)
-	label_at(Vector2(25, 345), "AIM / RELEASE", 11, Color("#fff3bb"))
+	hud_text(74, 344, "AIM / RELEASE", 10, muted_gold)
+
 	for cell in board:
 		bubble(center(cell), int(board[cell]))
 	# Mask incoming row above the ceiling without hiding the marquee.
@@ -1539,19 +1501,20 @@ func _draw() -> void:
 					trail_color.a = .27 * (1.0 - float(j) / 6.0)
 					draw_circle(q, 5.0 - float(j) * .65, trail_color)
 			bubble(shot_pos, loaded)
-	arcade_panel(Rect2(517, 48, 97, 68), Color("#171b3b"), gold)
-	label_at(Vector2(546, 67), "NEXT", 13, gold)
-	draw_circle(Vector2(565, 91), 21, Color("#73503e"))
-	draw_circle(Vector2(565, 91), 19, Color("#17132d"))
+	arcade_panel(Rect2(507, 48, 118, 68), ink.lightened(.05), brass)
+	hud_text(566, 65, "NEXT BUBBLE", 10, muted_gold)
+	draw_circle(Vector2(565, 91), 21, Color("#080d18"))
+	draw_arc(Vector2(565, 91), 20, 0, TAU, 40, Color(brass, .65), 1.0, true)
 	bubble(Vector2(565, 91), next_color, 16)
 	draw_mascot(Vector2(565, 151), 1)
 	if urgent:
-		label_at(Vector2(526, 228), "HURRY!", 19, Color("#ff6480"))
-	arcade_panel(Rect2(507, 240, 118, 32), Color("#3b2865"), violet)
-	label_at(Vector2(519, 261), "SOUND OFF" if muted else "SOUND ON", 13)
-	arcade_panel(Rect2(507, 280, 118, 68), Color("#23466b"), cyan)
-	label_at(Vector2(539, 310), "SWAP", 17, Color("#fff0b8"))
-	label_at(Vector2(520, 330), "Current / next", 11)
+		hud_text(566, 228, "HURRY!", 17, Color("#ff6878"))
+	arcade_panel(Rect2(507, 240, 118, 32), ink.lightened(.08), brass)
+	hud_text(566, 260, "SOUND OFF" if muted else "SOUND ON", 12, parchment)
+	arcade_panel(Rect2(507, 280, 118, 68), Color("#203740"), Color("#80c8c9"))
+	hud_text(566, 308, "SWAP", 20, parchment)
+	hud_text(566, 329, "CURRENT / NEXT", 9, Color("#a4cbca"))
+
 	if notice_time > 0 and (state == "play" or not drop_notice.is_empty()):
 		label_at(Vector2(508, 195), notice, 12, gold)
 		if not drop_notice.is_empty():
