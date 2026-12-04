@@ -10,6 +10,8 @@ const LAUNCH := Vector2(320, 327)
 const SPEED: float = 520.0
 const COLORS = [Color("#f32957"), Color("#159bff"), Color("#ffe238"), Color("#39e83b"), Color("#bc42ef"), Color("#ff8f19")]
 const STONE: int = 6
+const POP_PARTICLES: int = 10
+const MAX_POP_PARTICLES: int = 240
 const BG := Color("#10182d")
 const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 var mascot_match: int = 0
@@ -410,10 +412,10 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 	var tint: Color = piece_tint(color_index)
 	add_ring(p, tint, 23.0)
 	# Cap cosmetic particles during huge chain clears; never affect the board.
-	for i in range(10):
-		if burst.size() >= 240:
+	for i in range(POP_PARTICLES):
+		if burst.size() >= MAX_POP_PARTICLES:
 			break
-		var angle: float = TAU * float(i) / 10.0 + float(cell.x + cell.y) * .19
+		var angle: float = TAU * float(i) / float(POP_PARTICLES) + float(cell.x + cell.y) * .19
 		var speed: float = 48.0 + float(i % 4) * 23.0
 		burst.append({"p": p, "v": Vector2.from_angle(angle) * speed, "t": 0.48, "c": tint})
 	board.erase(cell)
@@ -629,7 +631,7 @@ func cavern_art() -> void:
 		var wall: float = 320.0 + sign_x * 174.0
 		for j in range(7):
 			var y: float = 37.0 + float(j) * 37.0
-			var reach: float = 11.0 + 8.0 * sin(float(j) * 2.1 + float(level))
+			var reach: float = maxf(5.0, 11.0 + 8.0 * sin(float(j) * 2.1 + float(level)))
 			var inner: float = wall - sign_x * reach
 			draw_colored_polygon(PackedVector2Array([Vector2(wall, y - 4), Vector2(inner, y + 6), Vector2(inner + sign_x * 4, y + 24), Vector2(wall, y + 39)]), rock.darkened(.22 + .09 * float(j % 3)))
 			draw_line(Vector2(inner, y + 6), Vector2(wall, y - 4), rock.lightened(.12), 1.1, true)
@@ -962,7 +964,7 @@ func run_self_test() -> void:
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
 	success = success and mascot_pose() == 0
-	success = success and falling_bubbles.size() == 1 and burst.size() == 18 and drop_notice == "DROP +20"
+	success = success and falling_bubbles.size() == 1 and burst.size() == 3 * POP_PARTICLES and drop_notice == "DROP +20"
 	if falling_bubbles.size() == 1:
 		var original_y: float = falling_bubbles[0]["p"].y
 		_physics_process(0.1)
@@ -981,7 +983,7 @@ func run_self_test() -> void:
 	board[Vector2i(8, 0)] = 1
 	board[Vector2i(8, 1)] = 2
 	success = resolve(Vector2i(0, 1)) == 5 and success
-	success = success and score == 70 and board.size() == 2 and board.has(Vector2i(8, 1)) and falling_bubbles.size() == 2 and burst.size() == 18
+	success = success and score == 70 and board.size() == 2 and board.has(Vector2i(8, 1)) and falling_bubbles.size() == 2 and burst.size() == 3 * POP_PARTICLES
 	board.clear()
 	board[Vector2i(0, 0)] = 1
 	board[Vector2i(1, 0)] = 1
