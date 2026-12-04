@@ -15,6 +15,8 @@ const MAX_POP_PARTICLES: int = 240
 const BG := Color("#10182d")
 const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 const MASCOT_MOTION_FRAMES: int = 16
+const MASCOT_FRAME_ATLAS: Texture2D = preload("res://art/mascot-frames.webp")
+const MASCOT_FRAME_COUNT: int = 6
 var mascot_meshes: Array[ArrayMesh] = []
 var mascot_blink_textures: Array[Texture2D] = []
 var mascot_match: int = 0
@@ -1009,6 +1011,47 @@ func mascot_blink_stage(clock: float, row: int, pose: int) -> int:
 		return 2
 	return 0
 
+# Each cell is a separately illustrated pose, not a warped portrait.
+# Idle holds a relaxed expression, with a brief blink. Celebrations play
+# once on a match and repeat on the results screen.
+func illustrated_frame(age: float, row: int, celebration: bool, repeat: bool = false) -> int:
+	if celebration:
+		var t: float = fposmod(age, 1.65) if repeat else age
+		if t < .12:
+			return 0
+		if t < .25:
+			return 1
+		if t < .40:
+			return 2
+		if t < .72:
+			return 3
+		if t < .96:
+			return 4
+		return 5
+	var period: float = 3.4 if row == 0 else 2.8
+	var t: float = fposmod(age + float(row) * .6, period)
+	if t < period - .64:
+		return 0
+	if t < period - .48:
+		return 1
+	if t < period - .38:
+		return 2
+	if t < period - .28:
+		return 3
+	if t < period - .18:
+		return 4
+	return 5
+
+func draw_illustrated_mascot(p: Vector2, row: int, frame: int, celebration: bool, display_scale: float = 1.0) -> void:
+	var atlas_row: int = row * 2 + (1 if celebration else 0)
+	var cell_size: Vector2 = MASCOT_FRAME_ATLAS.get_size() / Vector2(6, 4)
+	var source := Rect2(Vector2(float(frame), float(atlas_row)) * cell_size, cell_size)
+	var dims := Vector2(102, 63.75) * display_scale
+	# Both sheets were drawn facing right. Mirror only Flint, toward the board.
+	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
+	draw_texture_rect_region(MASCOT_FRAME_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func draw_mascot(p: Vector2, row: int) -> void:
 	var pose: int = mascot_visual_pose[row]
 	var position: Vector2 = p + mascot_offsets[row]
@@ -1019,6 +1062,13 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
 	# Keep the frame stationary; only the character art moves.
 	arcade_panel(Rect2(p - Vector2(59, 37), Vector2(118, 74)), Color("#21182f"), border_color)
+	if pose == 0 or pose == 2:
+		var celebration: bool = pose == 2
+		var age: float = mascot_pose_age[row] if celebration else mascot_clock
+		var illustrated: int = illustrated_frame(age, row, celebration, state == "clear")
+		draw_illustrated_mascot(p, row, illustrated, celebration)
+		return
+	# Focus and defeat retain the existing art pending their illustrated sequences.
 	var shape: Vector2 = mascot_scales[row]
 	# Flint always faces inward on the right, including during celebrations.
 	if row == 1:
@@ -1059,7 +1109,11 @@ func centered_label(x: float, y: float, value: String, size: int, tint: Color) -
 
 # Reuse the approved, already animated art inside the result card.
 func result_mascot(p: Vector2, row: int, won: bool) -> void:
-	var pose: int = 2 if won else 3
+	if won:
+		var elapsed: float = maxf(0.0, result_age - float(row) * .14)
+		draw_illustrated_mascot(p, row, illustrated_frame(elapsed, row, true, true), true, .90)
+		return
+	var pose: int = 3
 	var age: float = maxf(0.0, result_age - float(row) * .14)
 	var hop: float = absf(sin(age * (7.0 if row == 0 else 10.0))) * 7.0 * maxf(.25, 1.0 - age * .25) if won else 0.0
 	var scale_amount: float = .90 + .05 * sin(age * 5.0) if won else .87
@@ -1341,6 +1395,10 @@ func run_self_test() -> void:
 	board[Vector2i(0, 2)] = 1
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
+	success = success and MASCOT_FRAME_ATLAS.get_size() == Vector2(480, 200)
+	success = success and illustrated_frame(0.0, 0, true) == 0 and illustrated_frame(.5, 1, true) == 3
+	success = success and illustrated_frame(2.0, 0, true) == 5 and illustrated_frame(1.7, 1, true, true) == 0
+	success = success and illustrated_frame(0.0, 0, false) == 0 and illustrated_frame(3.09, 0, false) == 3
 	success = success and mascot_meshes.size() == 8 * MASCOT_MOTION_FRAMES
 	success = success and mascot_blink_textures.size() == 3
 	success = success and mascot_blink_stage(2.50, 0, 1) == 1 and mascot_blink_stage(2.57, 0, 1) == 2
