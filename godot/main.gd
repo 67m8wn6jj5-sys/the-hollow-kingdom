@@ -409,9 +409,13 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 		return
 	var tint: Color = piece_tint(color_index)
 	add_ring(p, tint, 23.0)
-	for i in range(6):
-		var angle: float = TAU * i / 6.0
-		burst.append({"p": p, "v": Vector2.from_angle(angle) * (55.0 + i * 9.0), "t": 0.48, "c": tint})
+	# Cap cosmetic particles during huge chain clears; never affect the board.
+	for i in range(10):
+		if burst.size() >= 240:
+			break
+		var angle: float = TAU * float(i) / 10.0 + float(cell.x + cell.y) * .19
+		var speed: float = 48.0 + float(i % 4) * 23.0
+		burst.append({"p": p, "v": Vector2.from_angle(angle) * speed, "t": 0.48, "c": tint})
 	board.erase(cell)
 
 func resolve(cell: Vector2i) -> int:
@@ -619,6 +623,7 @@ func cavern_art() -> void:
 	var rock: Color = stage_color(2)
 	var gem: Color = stage_color(3)
 	var ember: Color = stage_color(4)
+	var t: float = float(Time.get_ticks_msec() % 120000) * .001
 	for direction in [-1, 1]:
 		var sign_x: float = float(direction)
 		var wall: float = 320.0 + sign_x * 174.0
@@ -630,14 +635,27 @@ func cavern_art() -> void:
 			draw_line(Vector2(inner, y + 6), Vector2(wall, y - 4), rock.lightened(.12), 1.1, true)
 		for j in range(3):
 			var x: float = wall - sign_x * (9.0 + float(j) * 8.0)
-			crystal(Vector2(x, 301), 23.0 + float((j + level) % 3) * 10.0, 12.0, gem.darkened(.25))
+			var h: float = 23.0 + float((j + level) % 3) * 10.0
+			var shimmer: float = .16 + .12 * sin(t * 2.0 + float(j) * 1.9 + sign_x)
+			crystal(Vector2(x, 301), h, 12.0, gem.darkened(.35).lightened(shimmer))
+			var glint: Color = gem.lightened(.7)
+			glint.a = pow(maxf(0.0, sin(t * 1.4 + float(j) * 2.3 + sign_x)), 5.0) * .72
+			sparkle(Vector2(x + 1.2, 301.0 - h), 3.0, glint)
 		var torch := Vector2(wall - sign_x * 8.0, 250)
+		var flicker: float = sin(t * 9.0 + sign_x) * .65 + sin(t * 13.0 + sign_x * 2.0) * .35
 		for j in range(6, 0, -1):
 			var glow := ember
-			glow.a = .018
-			draw_circle(torch, float(j) * 4.0, glow)
-		draw_colored_polygon(PackedVector2Array([torch + Vector2(-6, 8), torch + Vector2(-5, -3), torch + Vector2(-2, -15), torch + Vector2(2, -5), torch + Vector2(5, -11), torch + Vector2(6, 3), torch + Vector2(3, 8)]), ember)
-		draw_colored_polygon(PackedVector2Array([torch + Vector2(-3, 7), torch + Vector2(0, -7), torch + Vector2(3, 7)]), Color("#fff1b5"))
+			glow.a = .025 + .007 * flicker
+			draw_circle(torch, float(j) * (4.0 + .25 * flicker), glow)
+		draw_colored_polygon(PackedVector2Array([torch + Vector2(-6, 8), torch + Vector2(-5, -3), torch + Vector2(-2 + flicker * 2.0, -15 - flicker * 3.0), torch + Vector2(2, -5), torch + Vector2(5, -11 + flicker * 2.0), torch + Vector2(6, 3), torch + Vector2(3, 8)]), ember.lightened(.08 + .07 * flicker))
+		draw_colored_polygon(PackedVector2Array([torch + Vector2(-3, 7), torch + Vector2(flicker, -7 - flicker * 2.0), torch + Vector2(3, 7)]), Color("#fff1b5"))
+		# A small, deterministic ember stream stays behind the bubble layer.
+		for j in range(7):
+			var life: float = fposmod(t * .48 + float(j) / 7.0, 1.0)
+			var p := torch + Vector2(sin(life * 6.0 + float(j)) * (3.0 + life * 6.0), -8.0 - life * 62.0)
+			var c: Color = ember.lightened(.5)
+			c.a = sin(life * PI) * .55
+			draw_circle(p, 1.1 - life * .55, c)
 	for j in range(20):
 		var p := Vector2(159 + (j * 73 + level * 19) % 322, 47 + (j * 47) % 244)
 		var dust := gem
@@ -846,6 +864,14 @@ func _draw() -> void:
 			draw_guide()
 		draw_bow()
 		if flying:
+			# Short luminous wake, purely visual and bounded to the playfield.
+			var trail_color: Color = piece_tint(loaded).lightened(.4)
+			var back: Vector2 = -shot_vel.normalized()
+			for j in range(5, 0, -1):
+				var q: Vector2 = shot_pos + back * float(j) * 4.2
+				if q.x > LEFT + 2.0 and q.x < RIGHT - 2.0 and q.y > TOP and q.y < LAUNCH.y:
+					trail_color.a = .27 * (1.0 - float(j) / 6.0)
+					draw_circle(q, 5.0 - float(j) * .65, trail_color)
 			bubble(shot_pos, loaded)
 	arcade_panel(Rect2(517, 48, 97, 68), Color("#171b3b"), gold)
 	label_at(Vector2(546, 67), "NEXT", 13, gold)
