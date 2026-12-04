@@ -112,6 +112,7 @@ const AUDIO_RATE: int = 44100
 var sound_serial: int = 0
 var voice_priority: Array[int] = []
 var voice_keys: Array[String] = []
+var voice_variants: Array[int] = []
 
 func make_sounds() -> void:
 	# The build pipeline prepares licensed, trimmed PCM samples in res://sfx.
@@ -130,7 +131,8 @@ func make_sounds() -> void:
 		sounds[key] = variants
 	# Each voice owns a preassigned sample; no stream allocation or swap on a shot.
 	for key in sounds:
-		for sample in sounds[key]:
+		for variant in range(sounds[key].size()):
+			var sample: AudioStreamWAV = sounds[key][variant]
 			for i in range(2):
 				var player := AudioStreamPlayer.new()
 				player.volume_db = -12.0
@@ -140,24 +142,27 @@ func make_sounds() -> void:
 				add_child(player)
 				voices.append(player)
 				voice_keys.append(key)
+				voice_variants.append(variant)
 				voice_priority.append(0)
 
-func play_sound(key: String, pitch: float = 1.0) -> void:
+func play_sound(key: String, pitch: float = 1.0, variant: int = -1) -> void:
 	if muted or testing or voices.is_empty() or not sounds.has(key):
 		return
 	var slot: int = -1
 	# Rotate variants while keeping independent voices for overlapping effects.
 	for offset in range(voices.size()):
 		var i: int = (sound_serial + offset) % voices.size()
-		if voice_keys[i] == key and not voices[i].playing:
+		if voice_keys[i] == key and (variant < 0 or voice_variants[i] == variant) and not voices[i].playing:
 			slot = i
 			break
 	if slot < 0:
 		return
 	sound_serial = slot + 1
 	var player: AudioStreamPlayer = voices[slot]
-	player.pitch_scale = clampf(pitch, 0.95, 1.14)
+	player.pitch_scale = clampf(pitch, 0.90, 1.18)
 	player.volume_db = -16.0 if key == "draw" else (-10.0 if key == "bounce" else (-6.0 if key == "shoot" else -8.0))
+	if key == "pop":
+		player.volume_db = -5.0 if variant == 2 else (-6.0 if variant == 1 else -7.0)
 	player.play()
 
 func stop_sound(key: String) -> void:
@@ -482,6 +487,9 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 		burst.append({"p": p + Vector2.from_angle(angle) * 6.0, "v": Vector2.from_angle(angle) * speed, "t": life, "life": life, "c": tint, "kind": i % 3, "size": 2.1 + float(i % 4) * .85})
 	board.erase(cell)
 
+func pop_sound_tier(popped: int) -> int:
+	return 2 if popped >= 8 else (1 if popped >= 5 else 0)
+
 func resolve(cell: Vector2i) -> int:
 	if int(board.get(cell, STONE)) == STONE:
 		return 0
@@ -499,7 +507,7 @@ func resolve(cell: Vector2i) -> int:
 		for n in cluster:
 			spread = maxf(spread, center(n).distance_to(pop_center))
 		clear_waves.append({"p": pop_center, "c": piece_tint(int(board[cell])), "t": CLEAR_WAVE_LIFE, "size": clampf(spread + 35.0 + float(popped) * 1.5, 48.0, 145.0)})
-	play_sound("pop", clampf(1.0 + float(popped - 3) * 0.04, 1.0, 1.4))
+	play_sound("pop", 1.0, pop_sound_tier(popped))
 	add_score_fx(pop_center, "+%d" % (popped * 10), Color("#fff0a0"))
 	var cracked: Dictionary = {}
 	for n in cluster:
@@ -1746,6 +1754,12 @@ func run_self_test() -> void:
 	success = success and sounds.size() == 7 and sounds.has("draw") and voices.size() == 22 and voice_keys.size() == 22
 	# Drawing is a one-shot preloaded effect, never restarted by aim drags.
 	success = success and voice_keys.count("draw") == 2
+	success = success and voice_variants.size() == voices.size()
+	success = success and pop_sound_tier(3) == 0 and pop_sound_tier(5) == 1 and pop_sound_tier(8) == 2
+	var small_pop: AudioStreamWAV = sounds["pop"][0]
+	var medium_pop: AudioStreamWAV = sounds["pop"][1]
+	var large_pop: AudioStreamWAV = sounds["pop"][2]
+	success = success and small_pop.get_length() > .12 and medium_pop.get_length() > small_pop.get_length() and large_pop.get_length() > medium_pop.get_length()
 	var draw_sample: AudioStreamWAV = sounds["draw"][0]
 	success = success and draw_sample.get_length() > 0.02 and draw_sample.get_length() <= 1.41
 	var release_sample: AudioStreamWAV = sounds["shoot"][0]
