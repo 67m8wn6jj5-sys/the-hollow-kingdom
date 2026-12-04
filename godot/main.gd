@@ -1085,7 +1085,7 @@ func load_mascot_action_art() -> void:
 				push_warning("Invalid mascot action atlas: " + path)
 
 
-# Aim and fire use complete, independently illustrated frames from disk.
+# All six states use complete, independently illustrated frames from disk.
 # No facial compositing, stretching or idle-silhouette substitution.
 func proportioned_action_art_ok() -> bool:
 	var idle: Image = MASCOT_FRAME_ATLAS.get_image()
@@ -1093,9 +1093,10 @@ func proportioned_action_art_ok() -> bool:
 		return false
 	if idle.is_compressed() and idle.decompress() != OK:
 		return false
-	for action in ["aim", "fire"]:
+	for action in ["idle", "celebrate", "aim", "fire", "miss", "defeat"]:
 		var texture: Texture2D = mascot_texture(action)
-		if texture == null or texture.get_size() != Vector2(480, 100):
+		var expected_size := Vector2(480, 200) if action in ["idle", "celebrate"] else Vector2(480, 100)
+		if texture == null or texture.get_size() != expected_size:
 			return false
 		var art: Image = texture.get_image()
 		if art == null:
@@ -1116,8 +1117,8 @@ func proportioned_action_art_ok() -> bool:
 					var changed: int = 0
 					for y in range(50):
 						for x in range(80):
-							var a: Color = art.get_pixel(frame * 80 + x, row * 50 + y)
-							var b: Color = art.get_pixel((frame - 1) * 80 + x, row * 50 + y)
+							var a: Color = art.get_pixel(frame * 80 + x, int(mascot_source(action, row, frame).position.y) + y)
+							var b: Color = art.get_pixel((frame - 1) * 80 + x, int(mascot_source(action, row, frame).position.y) + y)
 							if absf(a.a - b.a) > .08 or (minf(a.a, b.a) > .3 and absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > .12):
 								changed += 1
 					if changed < 10:
@@ -1183,7 +1184,6 @@ func mascot_visible_bounds(img: Image, source: Rect2) -> Rect2:
 
 func register_mascot_frames() -> void:
 	mascot_registered.clear()
-	var bounds: Dictionary = {}
 	for action in ["idle", "celebrate", "aim", "fire", "miss", "defeat"]:
 		var texture: Texture2D = mascot_texture(action)
 		if texture == null:
@@ -1196,40 +1196,8 @@ func register_mascot_frames() -> void:
 		for row in range(2):
 			for frame in range(6):
 				var key: String = mascot_frame_key(action, row, frame)
-				bounds[key] = mascot_visible_bounds(img, mascot_source(action, row, frame))
-	for row in range(2):
-		var reference: Rect2 = bounds.get(mascot_frame_key("idle", row, 0), Rect2())
-		if not reference.has_area():
-			continue
-		var base_scale: float = 1.275
-		var anchor_x: float = (reference.get_center().x - 40.0) * base_scale
-		var anchor_y: float = (reference.end.y - 25.0) * base_scale
-		for action in ["idle", "celebrate", "aim", "fire", "miss", "defeat"]:
-			var heights: Array[float] = []
-			for frame in range(6):
-				var b: Rect2 = bounds.get(mascot_frame_key(action, row, frame), Rect2())
-				if b.has_area():
-					heights.append(b.size.y)
-			if heights.is_empty():
-				continue
-			heights.sort()
-			var typical: float = heights[int(heights.size() / 2.0)]
-			for frame in range(6):
-				var key: String = mascot_frame_key(action, row, frame)
-				var b: Rect2 = bounds.get(key, Rect2())
-				if not b.has_area():
-					continue
-				# Keep the approved idle frames unchanged, use their baseline as reference.
-				if action in ["idle", "aim", "fire"]:
+				if mascot_visible_bounds(img, mascot_source(action, row, frame)).has_area():
 					mascot_registered[key] = Rect2(-51.0, -31.875, 102.0, 63.75)
-					continue
-				var target: float = reference.size.y * base_scale * clampf(b.size.y / typical, .93, 1.07)
-				var scale_factor: float = minf(target / b.size.y, 100.0 / b.size.x)
-				scale_factor = minf(scale_factor, (anchor_y + 33.0) / b.size.y)
-				var left: float = anchor_x - b.get_center().x * scale_factor
-				var top: float = anchor_y - b.end.y * scale_factor
-				left += clampf(left + b.position.x * scale_factor, -53.0, 53.0 - b.size.x * scale_factor) - (left + b.position.x * scale_factor)
-				mascot_registered[key] = Rect2(Vector2(left, top), Vector2(80, 50) * scale_factor)
 
 func draw_registered_mascot(p: Vector2, row: int, action: String, frame: int, display_scale: float = 1.0, opacity: float = 1.0) -> bool:
 	var art: Texture2D = mascot_texture(action)
@@ -1237,7 +1205,7 @@ func draw_registered_mascot(p: Vector2, row: int, action: String, frame: int, di
 		return false
 	var dest: Rect2 = mascot_registered.get(mascot_frame_key(action, row, frame), Rect2(-51.0, -31.875, 102.0, 63.75))
 	dest = Rect2(dest.position * display_scale, dest.size * display_scale)
-	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
+	draw_set_transform(p, 0.0, Vector2.ONE)
 	draw_texture_rect_region(art, dest, mascot_source(action, row, frame), Color(1.0, 1.0, 1.0, opacity), false, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	return true
@@ -1274,17 +1242,7 @@ func draw_mascot_display(p: Vector2, row: int) -> bool:
 	var current: Dictionary = mascot_display[row]
 	if current.is_empty():
 		return draw_registered_mascot(p, row, "idle", 0)
-	var action: String = str(current["action"])
-	if mascot_texture(action) == null:
-		return false
-	var previous: Dictionary = mascot_previous[row]
-	var t: float = smoothstep(0.0, MASCOT_TRANSITION, mascot_transition_age[row])
-	# Single illustrated poses avoid double faces during aiming and flight.
-	var single_pose: bool = action in ["aim", "fire"] or str(previous.get("action", "")) in ["aim", "fire"]
-	if t < 1.0 and not previous.is_empty() and not single_pose:
-		draw_registered_mascot(p, row, str(previous["action"]), int(previous["frame"]), 1.0, 1.0 - t)
-		return draw_registered_mascot(p, row, action, int(current["frame"]), 1.0, t)
-	return draw_registered_mascot(p, row, action, int(current["frame"]))
+	return draw_registered_mascot(p, row, str(current["action"]), int(current["frame"]))
 
 func draw_mascot_action(p: Vector2, row: int, action: String, age: float, display_scale: float = 1.0) -> bool:
 	return draw_registered_mascot(p, row, action, mascot_action_frame(action, age), display_scale)
@@ -1293,49 +1251,10 @@ func draw_illustrated_mascot(p: Vector2, row: int, frame: int, celebration: bool
 	draw_registered_mascot(p, row, "celebrate" if celebration else "idle", frame, display_scale)
 
 func draw_mascot(p: Vector2, row: int) -> void:
-	var pose: int = mascot_visual_pose[row]
-	var position: Vector2 = p + mascot_offsets[row]
-	var dims := Vector2(102, 63.75)
-	var atlas_size: Vector2 = MASCOT_ATLAS.get_size()
-	var cell_size := atlas_size / Vector2(4, 2)
-	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
-	# Keep the frame stationary; only the character art moves.
 	arcade_panel(Rect2(p - Vector2(59, 37), Vector2(118, 74)), Color("#21182f"), border_color)
-	if draw_mascot_display(p, row):
-		return
-	if pose == 0 or pose == 2:
-		var celebration: bool = pose == 2
-		var age: float = mascot_pose_age[row] if celebration else mascot_clock
-		# Flint starts first; Lira follows a beat later. Idle timing is unchanged.
-		if celebration and state == "play":
-			age = maxf(0.0, mascot_reaction_duration - mascot_reaction_time - (.10 if row == 0 else 0.0))
-		var illustrated: int = illustrated_frame(age, row, celebration, state == "clear")
-		draw_illustrated_mascot(p, row, illustrated, celebration)
-		return
-	# Focus and defeat retain the existing art pending their illustrated sequences.
-	var shape: Vector2 = mascot_scales[row]
-	# Flint always faces inward on the right, including during celebrations.
-	if row == 1:
-		shape.x *= -1.0
-	draw_set_transform(position, mascot_tilts[row], shape)
-	var frame: int = mini(MASCOT_MOTION_FRAMES - 1, int(mascot_motion_phase[row] * float(MASCOT_MOTION_FRAMES)))
-	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
-	var blink: int = mascot_blink_stage(mascot_clock, row, pose)
-	var art: Texture2D = MASCOT_ATLAS
-	if blink < mascot_blink_textures.size():
-		art = mascot_blink_textures[blink]
-	if mesh_index < mascot_meshes.size() and mascot_meshes[mesh_index].get_surface_count() > 0:
-		draw_mesh(mascot_meshes[mesh_index], art)
-	else:
-		draw_texture_rect_region(art, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if pose == 2:
-		var t: float = mascot_clock + float(row) * .62
-		var glow := Color("#ffdf7c")
-		glow.a = .65 + .25 * sin(t * 7.0)
-		sparkle(p + Vector2(-49, -26), 4.0, glow)
-		sparkle(p + Vector2(49, -25), 3.0, glow)
+	if not draw_mascot_display(p, row):
+		draw_registered_mascot(p, row, "idle", 0)
 
 # Presentation clocks are cosmetic only: no input lock, board mutation or RNG.
 func update_presentation(delta: float) -> void:
@@ -1354,29 +1273,11 @@ func centered_label(x: float, y: float, value: String, size: int, tint: Color) -
 
 # Reuse the approved, already animated art inside the result card.
 func result_mascot(p: Vector2, row: int, won: bool) -> void:
-	var action: String = "victory" if won else "defeat"
-	if draw_mascot_action(p, row, action, maxf(0.0, result_age - float(row) * .14), .90):
-		return
-	if won:
-		var elapsed: float = maxf(0.0, result_age - float(row) * .14)
-		draw_illustrated_mascot(p, row, illustrated_frame(elapsed, row, true, true), true, .90)
-		return
-	var pose: int = 3
-	var age: float = maxf(0.0, result_age - float(row) * .14)
-	var hop: float = absf(sin(age * (7.0 if row == 0 else 10.0))) * 7.0 * maxf(.25, 1.0 - age * .25) if won else 0.0
-	var scale_amount: float = .90 + .05 * sin(age * 5.0) if won else .87
-	var shape := Vector2(scale_amount * (-1.0 if row == 1 else 1.0), scale_amount)
-	var dims := Vector2(102, 63.75)
-	var cell_size: Vector2 = MASCOT_ATLAS.get_size() / Vector2(4, 2)
-	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
-	var frame: int = mini(MASCOT_MOTION_FRAMES - 1, int(mascot_motion_phase[row] * float(MASCOT_MOTION_FRAMES)))
-	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
-	draw_set_transform(p + Vector2(0, -hop), sin(age * 5.0) * .04 if won else 0.0, shape)
-	if mesh_index < mascot_meshes.size() and mascot_meshes[mesh_index].get_surface_count() > 0:
-		draw_mesh(mascot_meshes[mesh_index], MASCOT_ATLAS)
-	else:
-		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var elapsed: float = maxf(0.0, result_age - float(row) * .14)
+	var action: String = "celebrate" if won else "defeat"
+	var frame: int = illustrated_frame(elapsed, row, true, true) if won else mascot_action_frame(action, elapsed)
+	if not draw_registered_mascot(p, row, action, frame, .90):
+		draw_registered_mascot(p, row, "idle", 0, .90)
 
 func draw_result_card() -> void:
 	var won: bool = state == "clear"
