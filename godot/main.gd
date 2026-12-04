@@ -1084,6 +1084,84 @@ func load_mascot_action_art() -> void:
 			else:
 				push_warning("Invalid mascot action atlas: " + path)
 
+
+	# Rebuild the close-up aim/fire art from the approved full portraits.
+	# This changes the actual frame pixels, not the displayed sprite scale.
+	for action in ["aim", "fire"]:
+		if mascot_action_art.has(action):
+			var corrected: ImageTexture = make_proportioned_action_art(mascot_action_art[action] as Texture2D)
+			if corrected != null:
+				mascot_action_art[action] = corrected
+
+func make_proportioned_action_art(action_art: Texture2D) -> ImageTexture:
+	var idle: Image = MASCOT_FRAME_ATLAS.get_image()
+	var action: Image = action_art.get_image()
+	if idle == null or action == null:
+		return null
+	if idle.is_compressed() and idle.decompress() != OK:
+		return null
+	if action.is_compressed() and action.decompress() != OK:
+		return null
+	idle.convert(Image.FORMAT_RGBA8)
+	action.convert(Image.FORMAT_RGBA8)
+	var atlas: Image = Image.create(480, 100, false, Image.FORMAT_RGBA8)
+	for row in range(2):
+		# Per-character face landmarks in the two source illustrations.
+		# Hair, goggles, horns, shoulders, wings and alpha silhouette stay idle-sized.
+		var target: Rect2i = Rect2i(43, 12, 25, 29) if row == 0 else Rect2i(33, 13, 29, 27)
+		var source: Rect2i = Rect2i(48, 14, 29, 35) if row == 0 else Rect2i(36, 16, 33, 32)
+		var base: Image = idle.get_region(Rect2i(0, row * 100, 80, 50))
+		for frame in range(6):
+			var patch: Image = action.get_region(Rect2i(source.position + Vector2i(frame * 80, row * 50), source.size))
+			patch.resize(target.size.x, target.size.y, Image.INTERPOLATE_BILINEAR)
+			var composed: Image = base.duplicate() as Image
+			for y in range(target.size.y):
+				for x in range(target.size.x):
+					var p: Vector2i = target.position + Vector2i(x, y)
+					var original: Color = base.get_pixelv(p)
+					var expression: Color = patch.get_pixel(x, y)
+					# Feather the facial inset; never change the original silhouette.
+					var u: float = (float(x) + .5) / float(target.size.x) * 2.0 - 1.0
+					var v: float = (float(y) + .5) / float(target.size.y) * 2.0 - 1.0
+					var weight: float = (1.0 - smoothstep(.55, 1.0, Vector2(u, v).length())) * expression.a
+					if original.a > .85 and weight > .01:
+						var mixed: Color = original.lerp(expression, weight)
+						mixed.a = original.a
+						composed.set_pixelv(p, mixed)
+			atlas.blit_rect(composed, Rect2i(0, 0, 80, 50), Vector2i(frame * 80, row * 50))
+	return ImageTexture.create_from_image(atlas)
+
+func proportioned_action_art_ok() -> bool:
+	var idle: Image = MASCOT_FRAME_ATLAS.get_image()
+	if idle == null:
+		return false
+	if idle.is_compressed() and idle.decompress() != OK:
+		return false
+	for action in ["aim", "fire"]:
+		var texture: Texture2D = mascot_texture(action)
+		if texture == null:
+			return false
+		var art: Image = texture.get_image()
+		if art == null:
+			return false
+		for row in range(2):
+			for frame in range(6):
+				var changed: int = 0
+				for y in range(50):
+					for x in range(80):
+						var base: Color = idle.get_pixel(x, row * 100 + y)
+						var pixel: Color = art.get_pixel(frame * 80 + x, row * 50 + y)
+						if absf(base.a - pixel.a) > .005:
+							return false
+						if base.a > .85 and (absf(base.r - pixel.r) + absf(base.g - pixel.g) + absf(base.b - pixel.b)) > .05:
+							changed += 1
+				if changed < 8:
+					return false
+				if mascot_registered.get(mascot_frame_key(action, row, frame)) != mascot_registered.get(mascot_frame_key("idle", row, 0)):
+					return false
+	return true
+
+
 func mascot_action_for_pose(pose: int) -> String:
 	if state == "clear":
 		return "victory"
@@ -1178,7 +1256,7 @@ func register_mascot_frames() -> void:
 				if not b.has_area():
 					continue
 				# Keep the approved idle frames unchanged, use their baseline as reference.
-				if action == "idle":
+				if action in ["idle", "aim", "fire"]:
 					mascot_registered[key] = Rect2(-51.0, -31.875, 102.0, 63.75)
 					continue
 				var target: float = reference.size.y * base_scale * clampf(b.size.y / typical, .93, 1.07)
@@ -1779,6 +1857,9 @@ func run_self_test() -> void:
 		registration_ok = registration_ok and rect.has_area() and is_equal_approx(rect.size.x / rect.size.y, 1.6)
 	print("BUBBLE_FORGE_REGISTRATION_TEST: ", "PASS" if registration_ok else "FAIL")
 	success = success and registration_ok
+	var proportions_ok: bool = proportioned_action_art_ok()
+	print("BUBBLE_FORGE_PROPORTIONS_TEST: ", "PASS" if proportions_ok else "FAIL")
+	success = success and proportions_ok
 	# Verify action frame timing independently of artwork.
 	success = success and mascot_action_frame("aim", 0.0) == 0 and mascot_action_frame("aim", .18) == 1 and mascot_action_frame("aim", .30) == 2
 	success = success and mascot_action_frame("fire", .15) == 2 and mascot_action_frame("fire", 2.0) == 5
