@@ -825,7 +825,13 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
 	arcade_panel(rect.grow(3), Color("#21182f"), border_color)
-	draw_texture_rect_region(MASCOT_ATLAS, rect, source, Color.WHITE, false, true)
+	# Flint is on the right: mirror only his artwork so he watches the board.
+	if row == 1:
+		draw_set_transform(position, 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		draw_texture_rect_region(MASCOT_ATLAS, rect, source, Color.WHITE, false, true)
 	if pose == 2:
 		var glow := Color("#ffdf7c")
 		glow.a = .65 + .25 * sin(t * 7.0)
