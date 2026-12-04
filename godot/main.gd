@@ -22,6 +22,12 @@ const MASCOT_FRAME_COUNT: int = 6
 # Victory deliberately reuses the approved illustrated celebration atlas.
 const MASCOT_ACTIONS = ["aim", "fire", "miss", "defeat"]
 var mascot_action_art: Dictionary = {}
+const MASCOT_TRANSITION: float = .09
+var mascot_registered: Dictionary = {}
+var mascot_display: Array[Dictionary] = [{}, {}]
+var mascot_previous: Array[Dictionary] = [{}, {}]
+var mascot_transition_age: Array[float] = [MASCOT_TRANSITION, MASCOT_TRANSITION]
+var mascot_idle_age: Array[float] = [0.0, 0.0]
 var mascot_action_name: Array[String] = ["", ""]
 var mascot_action_age: Array[float] = [0.0, 0.0]
 var mascot_meshes: Array[ArrayMesh] = []
@@ -91,6 +97,7 @@ func _ready() -> void:
 	make_mascot_meshes()
 	make_mascot_blinks()
 	load_mascot_action_art()
+	register_mascot_frames()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -266,6 +273,10 @@ func start_level() -> void:
 		mascot_pose_age[row] = 0.0
 		mascot_action_name[row] = ""
 		mascot_action_age[row] = 0.0
+		mascot_display[row] = {}
+		mascot_previous[row] = {}
+		mascot_transition_age[row] = MASCOT_TRANSITION
+		mascot_idle_age[row] = 0.0
 		mascot_offsets[row] = Vector2.ZERO
 		mascot_scales[row] = Vector2.ONE
 		mascot_tilts[row] = 0.0
@@ -935,6 +946,7 @@ func update_mascots(delta: float) -> void:
 		mascot_offsets[row] = mascot_offsets[row].lerp(offset, blend)
 		mascot_scales[row] = mascot_scales[row].lerp(shape, blend)
 		mascot_tilts[row] = lerpf(mascot_tilts[row], tilt, blend)
+		update_mascot_display(row, delta)
 
 
 # Precompute a small texture-mapped mesh cycle for every approved portrait.
@@ -1096,28 +1108,145 @@ func mascot_action_frame(action: String, age: float) -> int:
 	var step: float = .07 if action == "fire" else (.10 if action == "miss" else .15)
 	return mini(5, int(t / step))
 
-func draw_mascot_action(p: Vector2, row: int, action: String, age: float, display_scale: float = 1.0) -> bool:
-	if not mascot_action_art.has(action):
+# Measure visible artwork, not cell padding. Cache all registration at boot.
+func mascot_frame_key(action: String, row: int, frame: int) -> String:
+	return "%s:%d:%d" % [action, row, frame]
+
+func mascot_source(action: String, row: int, frame: int) -> Rect2:
+	var atlas_row: int = row
+	if action == "idle" or action == "celebrate":
+		atlas_row = row * 2 + (0 if action == "idle" else 1)
+	return Rect2(Vector2(frame * 80, atlas_row * 50), Vector2(80, 50))
+
+func mascot_texture(action: String) -> Texture2D:
+	if action == "idle" or action == "celebrate":
+		return MASCOT_FRAME_ATLAS
+	return mascot_action_art.get(action) as Texture2D
+
+func mascot_visible_bounds(img: Image, source: Rect2) -> Rect2:
+	var x0: int = 80
+	var y0: int = 50
+	var x1: int = -1
+	var y1: int = -1
+	for y in range(50):
+		for x in range(80):
+			if img.get_pixel(int(source.position.x) + x, int(source.position.y) + y).a >= .22:
+				x0 = mini(x0, x)
+				y0 = mini(y0, y)
+				x1 = maxi(x1, x)
+				y1 = maxi(y1, y)
+	if x1 < x0 or y1 < y0:
+		return Rect2()
+	return Rect2(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+
+func register_mascot_frames() -> void:
+	mascot_registered.clear()
+	var bounds: Dictionary = {}
+	for action in ["idle", "celebrate", "aim", "fire", "miss", "defeat"]:
+		var texture: Texture2D = mascot_texture(action)
+		if texture == null:
+			continue
+		var img: Image = texture.get_image()
+		if img == null or img.is_empty():
+			continue
+		if img.is_compressed() and img.decompress() != OK:
+			continue
+		for row in range(2):
+			for frame in range(6):
+				var key: String = mascot_frame_key(action, row, frame)
+				bounds[key] = mascot_visible_bounds(img, mascot_source(action, row, frame))
+	for row in range(2):
+		var reference: Rect2 = bounds.get(mascot_frame_key("idle", row, 0), Rect2())
+		if not reference.has_area():
+			continue
+		var base_scale: float = 1.275
+		var anchor_x: float = (reference.get_center().x - 40.0) * base_scale
+		var anchor_y: float = (reference.end.y - 25.0) * base_scale
+		for action in ["idle", "celebrate", "aim", "fire", "miss", "defeat"]:
+			var heights: Array[float] = []
+			for frame in range(6):
+				var b: Rect2 = bounds.get(mascot_frame_key(action, row, frame), Rect2())
+				if b.has_area():
+					heights.append(b.size.y)
+			if heights.is_empty():
+				continue
+			heights.sort()
+			var typical: float = heights[int(heights.size() / 2.0)]
+			for frame in range(6):
+				var key: String = mascot_frame_key(action, row, frame)
+				var b: Rect2 = bounds.get(key, Rect2())
+				if not b.has_area():
+					continue
+				# Keep the approved idle frames unchanged, use their baseline as reference.
+				if action == "idle":
+					mascot_registered[key] = Rect2(-51.0, -31.875, 102.0, 63.75)
+					continue
+				var target: float = reference.size.y * base_scale * clampf(b.size.y / typical, .93, 1.07)
+				var scale_factor: float = minf(target / b.size.y, 100.0 / b.size.x)
+				scale_factor = minf(scale_factor, (anchor_y + 33.0) / b.size.y)
+				var left: float = anchor_x - b.get_center().x * scale_factor
+				var top: float = anchor_y - b.end.y * scale_factor
+				left += clampf(left + b.position.x * scale_factor, -53.0, 53.0 - b.size.x * scale_factor) - (left + b.position.x * scale_factor)
+				mascot_registered[key] = Rect2(Vector2(left, top), Vector2(80, 50) * scale_factor)
+
+func draw_registered_mascot(p: Vector2, row: int, action: String, frame: int, display_scale: float = 1.0, opacity: float = 1.0) -> bool:
+	var art: Texture2D = mascot_texture(action)
+	if art == null:
 		return false
-	var art: Texture2D = mascot_action_art[action] as Texture2D
-	var cell := Vector2(80, 50)
-	var source := Rect2(Vector2(float(mascot_action_frame(action, age)), float(row)) * cell, cell)
-	var dims := Vector2(102, 63.75) * display_scale
-	# Same scale, registration and facing as approved idle/cheer artwork.
+	var dest: Rect2 = mascot_registered.get(mascot_frame_key(action, row, frame), Rect2(-51.0, -31.875, 102.0, 63.75))
+	dest = Rect2(dest.position * display_scale, dest.size * display_scale)
 	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
-	draw_texture_rect_region(art, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_texture_rect_region(art, dest, mascot_source(action, row, frame), Color(1.0, 1.0, 1.0, opacity), false, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	return true
 
+func update_mascot_display(row: int, delta: float) -> void:
+	var action: String = mascot_action_name[row]
+	if action == "victory" or mascot_visual_pose[row] == 2:
+		action = "celebrate"
+	elif action.is_empty():
+		action = "idle"
+	var previous_action: String = str(mascot_display[row].get("action", ""))
+	if action != previous_action:
+		mascot_previous[row] = mascot_display[row].duplicate()
+		mascot_transition_age[row] = 0.0 if not mascot_previous[row].is_empty() else MASCOT_TRANSITION
+		if action == "idle":
+			mascot_idle_age[row] = 0.0
+	else:
+		mascot_transition_age[row] = minf(MASCOT_TRANSITION, mascot_transition_age[row] + delta)
+		if action == "idle":
+			mascot_idle_age[row] += delta
+	var frame: int = 0
+	if action == "idle":
+		frame = illustrated_frame(mascot_idle_age[row], row, false)
+	elif action == "celebrate":
+		var age: float = mascot_pose_age[row]
+		if state == "play":
+			age = maxf(0.0, mascot_reaction_duration - mascot_reaction_time - (.10 if row == 0 else 0.0))
+		frame = illustrated_frame(age, row, true, state == "clear")
+	else:
+		frame = mascot_action_frame(action, mascot_action_age[row])
+	mascot_display[row] = {"action": action, "frame": frame}
+
+func draw_mascot_display(p: Vector2, row: int) -> bool:
+	var current: Dictionary = mascot_display[row]
+	if current.is_empty():
+		return draw_registered_mascot(p, row, "idle", 0)
+	var action: String = str(current["action"])
+	if mascot_texture(action) == null:
+		return false
+	var previous: Dictionary = mascot_previous[row]
+	var t: float = smoothstep(0.0, MASCOT_TRANSITION, mascot_transition_age[row])
+	if t < 1.0 and not previous.is_empty():
+		draw_registered_mascot(p, row, str(previous["action"]), int(previous["frame"]), 1.0, 1.0 - t)
+		return draw_registered_mascot(p, row, action, int(current["frame"]), 1.0, t)
+	return draw_registered_mascot(p, row, action, int(current["frame"]))
+
+func draw_mascot_action(p: Vector2, row: int, action: String, age: float, display_scale: float = 1.0) -> bool:
+	return draw_registered_mascot(p, row, action, mascot_action_frame(action, age), display_scale)
+
 func draw_illustrated_mascot(p: Vector2, row: int, frame: int, celebration: bool, display_scale: float = 1.0) -> void:
-	var atlas_row: int = row * 2 + (1 if celebration else 0)
-	var cell_size: Vector2 = MASCOT_FRAME_ATLAS.get_size() / Vector2(6, 4)
-	var source := Rect2(Vector2(float(frame), float(atlas_row)) * cell_size, cell_size)
-	var dims := Vector2(102, 63.75) * display_scale
-	# Both sheets were drawn facing right. Mirror only Flint, toward the board.
-	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
-	draw_texture_rect_region(MASCOT_FRAME_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_registered_mascot(p, row, "celebrate" if celebration else "idle", frame, display_scale)
 
 func draw_mascot(p: Vector2, row: int) -> void:
 	var pose: int = mascot_visual_pose[row]
@@ -1129,7 +1258,7 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
 	# Keep the frame stationary; only the character art moves.
 	arcade_panel(Rect2(p - Vector2(59, 37), Vector2(118, 74)), Color("#21182f"), border_color)
-	if draw_mascot_action(p, row, mascot_action_name[row], mascot_action_age[row]):
+	if draw_mascot_display(p, row):
 		return
 	if pose == 0 or pose == 2:
 		var celebration: bool = pose == 2
@@ -1644,6 +1773,12 @@ func run_self_test() -> void:
 		action_art_ok = action_art_ok and mascot_action_art.has(action)
 	print("BUBBLE_FORGE_ACTION_ART_TEST: ", "PASS" if action_art_ok else "FAIL")
 	success = success and action_art_ok
+	var registration_ok: bool = mascot_registered.size() == 72
+	for key in mascot_registered:
+		var rect: Rect2 = mascot_registered[key]
+		registration_ok = registration_ok and rect.has_area() and is_equal_approx(rect.size.x / rect.size.y, 1.6)
+	print("BUBBLE_FORGE_REGISTRATION_TEST: ", "PASS" if registration_ok else "FAIL")
+	success = success and registration_ok
 	# Verify action frame timing independently of artwork.
 	success = success and mascot_action_frame("aim", 0.0) == 0 and mascot_action_frame("aim", .18) == 1 and mascot_action_frame("aim", .30) == 2
 	success = success and mascot_action_frame("fire", .15) == 2 and mascot_action_frame("fire", 2.0) == 5
@@ -1657,6 +1792,10 @@ func run_self_test() -> void:
 	flying = true
 	update_mascots(.01)
 	success = success and mascot_action_name[0] == "fire" and mascot_action_name[1] == "fire" and is_zero_approx(mascot_action_age[0])
+	success = success and mascot_previous[0].get("action") == "aim" and mascot_display[0].get("action") == "fire"
+	success = success and is_zero_approx(mascot_transition_age[0])
+	update_mascots(.10)
+	success = success and is_equal_approx(mascot_transition_age[0], MASCOT_TRANSITION)
 	flying = false
 	start_level()
 	var untouched_board: Dictionary = board.duplicate()
