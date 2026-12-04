@@ -17,6 +17,13 @@ const MASCOT_ATLAS: Texture2D = preload("res://art/mascot-reactions.webp")
 const MASCOT_MOTION_FRAMES: int = 16
 const MASCOT_FRAME_ATLAS: Texture2D = preload("res://art/mascot-frames.webp")
 const MASCOT_FRAME_COUNT: int = 6
+# Optional new artwork: one 480x100 transparent WebP per action, six
+# 80x50 cells per row, Lira top / Flint bottom, both facing right.
+# Keep original idle and match celebration atlases untouched.
+const MASCOT_ACTIONS = ["aim", "fire", "miss", "victory", "defeat"]
+var mascot_action_art: Dictionary = {}
+var mascot_action_name: Array[String] = ["", ""]
+var mascot_action_age: Array[float] = [0.0, 0.0]
 var mascot_meshes: Array[ArrayMesh] = []
 var mascot_blink_textures: Array[Texture2D] = []
 var mascot_match: int = 0
@@ -83,6 +90,7 @@ func _ready() -> void:
 	make_bubble_textures()
 	make_mascot_meshes()
 	make_mascot_blinks()
+	load_mascot_action_art()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -256,6 +264,8 @@ func start_level() -> void:
 	for row in range(2):
 		mascot_visual_pose[row] = 0
 		mascot_pose_age[row] = 0.0
+		mascot_action_name[row] = ""
+		mascot_action_age[row] = 0.0
 		mascot_offsets[row] = Vector2.ZERO
 		mascot_scales[row] = Vector2.ONE
 		mascot_tilts[row] = 0.0
@@ -872,6 +882,12 @@ func update_mascots(delta: float) -> void:
 	var blend: float = 1.0 - exp(-delta * 15.0)
 	for row in range(2):
 		var desired: int = mascot_character_pose(row)
+		var action: String = mascot_action_for_pose(desired)
+		if mascot_action_name[row] != action:
+			mascot_action_name[row] = action
+			mascot_action_age[row] = 0.0
+		else:
+			mascot_action_age[row] += delta
 		var motion_rate: float = (1.9 if row == 0 else 2.8) * (1.75 if desired == 2 else (.55 if desired == 3 else 1.0))
 		mascot_motion_phase[row] = fposmod(mascot_motion_phase[row] + delta * motion_rate, 1.0)
 		if mascot_visual_pose[row] != desired:
@@ -1043,6 +1059,56 @@ func illustrated_frame(age: float, row: int, celebration: bool, repeat: bool = f
 		return 4
 	return 5
 
+# Art is loaded once. Missing or malformed sheets retain the last playable
+# visual; they are not counted as completed animation sequences.
+func load_mascot_action_art() -> void:
+	mascot_action_art.clear()
+	for action in MASCOT_ACTIONS:
+		var path: String = "res://art/mascot-%s.webp" % action
+		if ResourceLoader.exists(path):
+			var texture: Texture2D = load(path) as Texture2D
+			if texture != null and texture.get_size() == Vector2(480, 100):
+				mascot_action_art[action] = texture
+			else:
+				push_warning("Invalid mascot action atlas: " + path)
+
+func mascot_action_for_pose(pose: int) -> String:
+	if state == "clear":
+		return "victory"
+	if state == "lose":
+		return "defeat"
+	if pose == 1:
+		return "fire" if flying else "aim"
+	if pose == 3:
+		return "miss"
+	return ""
+
+# Aim settles into a held anticipation pose with subtle illustrated movement;
+# fire and miss play once; result sequences hold their final expression.
+func mascot_action_frame(action: String, age: float) -> int:
+	var t: float = maxf(0.0, age)
+	if action == "aim":
+		if t < .12:
+			return 0
+		if t < .24:
+			return 1
+		return 2 + mini(3, int(fposmod(t - .24, 1.2) / .30))
+	var step: float = .07 if action == "fire" else (.10 if action == "miss" else .15)
+	return mini(5, int(t / step))
+
+func draw_mascot_action(p: Vector2, row: int, action: String, age: float, display_scale: float = 1.0) -> bool:
+	if not mascot_action_art.has(action):
+		return false
+	var art: Texture2D = mascot_action_art[action] as Texture2D
+	var cell := Vector2(80, 50)
+	var source := Rect2(Vector2(float(mascot_action_frame(action, age)), float(row)) * cell, cell)
+	var dims := Vector2(102, 63.75) * display_scale
+	# Same scale, registration and facing as approved idle/cheer artwork.
+	draw_set_transform(p, 0.0, Vector2(-1.0 if row == 1 else 1.0, 1.0))
+	draw_texture_rect_region(art, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	return true
+
 func draw_illustrated_mascot(p: Vector2, row: int, frame: int, celebration: bool, display_scale: float = 1.0) -> void:
 	var atlas_row: int = row * 2 + (1 if celebration else 0)
 	var cell_size: Vector2 = MASCOT_FRAME_ATLAS.get_size() / Vector2(6, 4)
@@ -1063,6 +1129,8 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	var border_color := Color("#b57945") if row == 0 else Color("#8355b2")
 	# Keep the frame stationary; only the character art moves.
 	arcade_panel(Rect2(p - Vector2(59, 37), Vector2(118, 74)), Color("#21182f"), border_color)
+	if draw_mascot_action(p, row, mascot_action_name[row], mascot_action_age[row]):
+		return
 	if pose == 0 or pose == 2:
 		var celebration: bool = pose == 2
 		var age: float = mascot_pose_age[row] if celebration else mascot_clock
@@ -1113,6 +1181,9 @@ func centered_label(x: float, y: float, value: String, size: int, tint: Color) -
 
 # Reuse the approved, already animated art inside the result card.
 func result_mascot(p: Vector2, row: int, won: bool) -> void:
+	var action: String = "victory" if won else "defeat"
+	if draw_mascot_action(p, row, action, maxf(0.0, result_age - float(row) * .14), .90):
+		return
 	if won:
 		var elapsed: float = maxf(0.0, result_age - float(row) * .14)
 		draw_illustrated_mascot(p, row, illustrated_frame(elapsed, row, true, true), true, .90)
@@ -1567,7 +1638,20 @@ func run_self_test() -> void:
 			for i in range(0, pcm.size(), 2):
 				peak = maxi(peak, absi(pcm.decode_s16(i)))
 			success = success and peak > 500 and peak < 28000 and absi(pcm.decode_s16(pcm.size() - 2)) < 20
+	# Verify action frame timing independently of optional artwork.
+	success = success and mascot_action_frame("aim", 0.0) == 0 and mascot_action_frame("aim", .18) == 1 and mascot_action_frame("aim", .30) == 2
+	success = success and mascot_action_frame("fire", .15) == 2 and mascot_action_frame("fire", 2.0) == 5
+	success = success and mascot_action_frame("miss", .25) == 2 and mascot_action_frame("defeat", 2.0) == 5
 	# Character performance is independent of the board and score.
+	start_level()
+	aiming = true
+	update_mascots(.01)
+	success = success and mascot_action_name[0] == "aim" and mascot_action_name[1] == "aim"
+	aiming = false
+	flying = true
+	update_mascots(.01)
+	success = success and mascot_action_name[0] == "fire" and mascot_action_name[1] == "fire" and is_zero_approx(mascot_action_age[0])
+	flying = false
 	start_level()
 	var untouched_board: Dictionary = board.duplicate()
 	var untouched_score: int = score
