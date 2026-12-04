@@ -60,7 +60,6 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	make_bubble_textures()
-	make_arcade_backdrop()
 	start_level()
 	if "--self-test" in OS.get_cmdline_user_args():
 		run_self_test()
@@ -224,6 +223,7 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 
 func start_level() -> void:
 	stop_sound("draw")
+	make_arcade_backdrop()
 	bow_draw = 0.0
 	board.clear()
 	burst.clear()
@@ -572,23 +572,74 @@ func make_bubble_textures() -> void:
 				var coverage: float = clampf((1.035 - d) * 22.0, 0.0, 1.0)
 				# Translucent colored glass: the playfield shows through the body,
 				# while highlights, etched symbols and the rim stay legible.
-				var opacity: float = clampf(0.48 + rim * 0.43 + shine * 0.50 + reflection * 0.30 + (0.19 if mark else 0.0), 0.0, 1.0)
+				var opacity: float = clampf(0.36 + rim * 0.60 + shine * 0.75 + reflection * 0.48 + (0.10 if mark else 0.0), 0.0, 1.0)
 				col.a = coverage * opacity
 				img.set_pixel(x, y, col)
 		bubble_textures.append(ImageTexture.create_from_image(img))
+
+const STAGE_COLORS = [
+	["#140d2b", "#174d86", "#442b61", "#6bd5ff", "#ffae43"],
+	["#1c1027", "#863a25", "#572b38", "#ffbc65", "#ff6429"],
+	["#081c33", "#235f78", "#263e65", "#9af6ff", "#72b9ff"],
+	["#101b29", "#286750", "#2b4750", "#9cffa8", "#f3d17c"],
+	["#1c102e", "#5b3785", "#472b64", "#e6a1ff", "#ff92c8"],
+	["#201527", "#885a32", "#664051", "#ffe1a1", "#ff994a"]
+]
+
+func stage_color(i: int) -> Color:
+	return Color(STAGE_COLORS[(level - 1) % STAGE_COLORS.size()][i])
 
 func make_arcade_backdrop() -> void:
 	var img := Image.create(320, 180, false, Image.FORMAT_RGBA8)
 	for y in range(180):
 		for x in range(320):
 			var p := Vector2(float(x) / 320.0, float(y) / 180.0)
-			var q := p - Vector2(0.5, 0.46)
-			var distance: float = q.length()
-			var waves: float = 0.5 + 0.5 * cos(distance * 55.0 + atan2(q.y, q.x) * 4.0)
-			var glow: float = maxf(0.0, 1.0 - distance * 1.65)
-			var col: Color = Color("#100a2b").lerp(Color("#274c78"), glow * 0.58 + waves * 0.10)
+			var q := (p - Vector2(0.50, 0.70)) * Vector2(1.65, 1.0)
+			var glow: float = exp(-q.length_squared() * 5.2)
+			var grain: float = sin(float(x) * 1.79 + float(y) * 2.57) * 0.012
+			var col: Color = stage_color(0).lerp(stage_color(1), clampf(glow * 0.86 + grain, 0.0, 1.0))
 			img.set_pixel(x, y, col)
 	arcade_backdrop = ImageTexture.create_from_image(img)
+
+func crystal(p: Vector2, h: float, w: float, tint: Color) -> void:
+	var tip := p + Vector2(w * .10, -h)
+	var left := p + Vector2(-w * .48, -h * .67)
+	var right := p + Vector2(w * .50, -h * .59)
+	var ridge := p + Vector2(w * .09, -h * .50)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-w * .35, 0), left, tip, ridge, p]), tint.darkened(.28))
+	draw_colored_polygon(PackedVector2Array([p, ridge, tip, right, p + Vector2(w * .42, 0)]), tint.darkened(.57))
+	draw_colored_polygon(PackedVector2Array([left, tip, ridge]), tint.lightened(.25))
+	draw_line(left, tip, tint.lightened(.50), .9, true)
+	draw_line(tip, ridge, tint.lightened(.15), .7, true)
+
+func cavern_art() -> void:
+	var rock: Color = stage_color(2)
+	var gem: Color = stage_color(3)
+	var ember: Color = stage_color(4)
+	for direction in [-1, 1]:
+		var sign_x: float = float(direction)
+		var wall: float = 320.0 + sign_x * 174.0
+		for j in range(7):
+			var y: float = 37.0 + float(j) * 37.0
+			var reach: float = 11.0 + 8.0 * sin(float(j) * 2.1 + float(level))
+			var inner: float = wall - sign_x * reach
+			draw_colored_polygon(PackedVector2Array([Vector2(wall, y - 4), Vector2(inner, y + 6), Vector2(inner + sign_x * 4, y + 24), Vector2(wall, y + 39)]), rock.darkened(.22 + .09 * float(j % 3)))
+			draw_line(Vector2(inner, y + 6), Vector2(wall, y - 4), rock.lightened(.12), 1.1, true)
+		for j in range(3):
+			var x: float = wall - sign_x * (9.0 + float(j) * 8.0)
+			crystal(Vector2(x, 301), 23.0 + float((j + level) % 3) * 10.0, 12.0, gem.darkened(.25))
+		var torch := Vector2(wall - sign_x * 8.0, 250)
+		for j in range(6, 0, -1):
+			var glow := ember
+			glow.a = .018
+			draw_circle(torch, float(j) * 4.0, glow)
+		draw_colored_polygon(PackedVector2Array([torch + Vector2(-6, 8), torch + Vector2(-5, -3), torch + Vector2(-2, -15), torch + Vector2(2, -5), torch + Vector2(5, -11), torch + Vector2(6, 3), torch + Vector2(3, 8)]), ember)
+		draw_colored_polygon(PackedVector2Array([torch + Vector2(-3, 7), torch + Vector2(0, -7), torch + Vector2(3, 7)]), Color("#fff1b5"))
+	for j in range(20):
+		var p := Vector2(159 + (j * 73 + level * 19) % 322, 47 + (j * 47) % 244)
+		var dust := gem
+		dust.a = .10 + .04 * sin(float(Time.get_ticks_msec()) * .002 + float(j))
+		draw_circle(p, .7 + float(j % 3) * .3, dust)
 
 func piece_tint(c: int) -> Color:
 	return Color("#a9b6c5") if c == STONE else COLORS[c]
@@ -660,35 +711,50 @@ func draw_guide() -> void:
 		if p.y <= TOP + depth or hit_at(p).x >= 0:
 			break
 		if i % 2 == 0:
-			draw_rect(Rect2(p - Vector2.ONE, Vector2(3, 3)), Color("#e9edff85"))
+			var fade: float = maxf(.30, 1.0 - float(i) * .009)
+			draw_circle(p, 5.0, Color(0.18, 0.66, 1.0, .10 * fade))
+			draw_circle(p, 3.2, Color(0.35, 0.80, 1.0, .28 * fade))
+			draw_circle(p, 1.65, Color(0.83, 0.97, 1.0, .96 * fade))
 
 # Articulated wooden bow: the string and limbs flex independently.
 func draw_bow() -> void:
 	var side := Vector2(-aim.y, aim.x)
-	var grip: Vector2 = LAUNCH + aim * 13.0
+	var grip: Vector2 = LAUNCH + aim * 3.0
 	var bend: float = bow_draw * 7.0
-	var tip_l: Vector2 = grip - side * (30.0 - bow_draw * 3.0) - aim * (13.0 + bend)
-	var tip_r: Vector2 = grip + side * (30.0 - bow_draw * 3.0) - aim * (13.0 + bend)
+	var tip_l: Vector2 = grip - side * (43.0 - bow_draw * 3.0) - aim * (19.0 + bend)
+	var tip_r: Vector2 = grip + side * (43.0 - bow_draw * 3.0) - aim * (19.0 + bend)
 	var limbs := PackedVector2Array()
 	for i in range(25):
 		var t: float = float(i) / 12.0 - 1.0
 		var a: float = absf(t)
-		limbs.append(grip + side * t * (30.0 - bow_draw * 3.0) + aim * (4.0 * sin(a * PI) - (13.0 + bend) * pow(a, 1.7)))
+		limbs.append(grip + side * t * (43.0 - bow_draw * 3.0) + aim * (4.0 * sin(a * PI) - (19.0 + bend) * pow(a, 1.7)))
 	var nock: Vector2 = LAUNCH - aim * (bow_draw * 9.0 + 3.0)
 	draw_polyline(PackedVector2Array([tip_l, nock, tip_r]), Color("#343044"), 2.8, true)
 	draw_polyline(PackedVector2Array([tip_l, nock, tip_r]), Color("#e5e3d7"), 1.25, true)
-	draw_polyline(limbs, Color("#3d261b"), 7.0, true)
-	draw_polyline(limbs, Color("#be8549"), 4.7, true)
-	draw_polyline(limbs, Color("#efbd75"), 1.6, true)
+	draw_polyline(limbs, Color("#281827"), 13.0, true)
+	draw_polyline(limbs, Color("#8c4c22"), 10.0, true)
+	draw_polyline(limbs, Color("#d8882e"), 7.8, true)
+	draw_polyline(limbs, Color("#ffca65"), 3.8, true)
+	draw_polyline(limbs, Color("#ffe6a1"), 1.0, true)
+	for k in [4, 7, 17, 20]:
+		var jewel: Vector2 = limbs[k]
+		draw_circle(jewel, 4.0, Color("#69351e"))
+		draw_circle(jewel, 2.5, Color("#ffc56b"))
+		draw_circle(jewel - Vector2(0.6, 0.8), 1.0, Color("#fff1b8"))
 	draw_line(grip - side * 5.0, grip + side * 5.0, Color("#59403a"), 6.5, true)
 	for i in range(-2, 3):
 		var p: Vector2 = grip + side * float(i) * 2.0
 		draw_line(p - aim * 2.5, p + aim * 2.5, Color("#d0a26c"), 1.0, true)
-	draw_circle(tip_l, 2.5, Color("#e9cda0"))
-	draw_circle(tip_r, 2.5, Color("#e9cda0"))
+	for tip in [tip_l, tip_r]:
+		draw_circle(tip, 5.0, Color("#64381f"))
+		draw_circle(tip, 3.6, Color("#f3bc5d"))
+		draw_circle(tip - Vector2(1, 1), 1.2, Color("#fff1b8"))
 	if not flying:
 		var projectile: Vector2 = LAUNCH - aim * (bow_draw * 9.0)
 		draw_line(nock - aim * 3.0, projectile + aim * 13.0, Color("#d7b37b"), 2.0, true)
+		draw_circle(projectile, R + 5, Color(0.25, 0.72, 1.0, .14))
+		draw_circle(projectile, R + 2, Color("#593621"))
+		draw_arc(projectile, R + 1.5, 0, TAU, 36, Color("#ffcc69"), 2.4, true)
 		bubble(projectile, loaded)
 
 func _draw() -> void:
@@ -698,7 +764,7 @@ func _draw() -> void:
 	var gold := Color("#ffc75a")
 	var cyan := Color("#48d9e8")
 	var violet := Color("#a277f0")
-	var edge: Color = cyan if level % 3 == 1 else (gold if level % 3 == 2 else Color("#79ed9c"))
+	var edge: Color = stage_color(3)
 	# Cabinet fascia: layered metallic trims and decorative circuits.
 	arcade_panel(Rect2(5, 28, 137, 325), Color("#20284e"), edge)
 	arcade_panel(Rect2(498, 28, 137, 325), Color("#20284e"), edge)
@@ -710,12 +776,10 @@ func _draw() -> void:
 		var y: float = 44.0 + float(j) * 42.0
 		sparkle(Vector2(15.0 + float(j % 2) * 6.0, y), 3.5, gold)
 		sparkle(Vector2(625.0 - float(j % 2) * 6.0, y), 3.5, gold)
-	arcade_panel(Rect2(142, 26, 356, 279), Color("#100d2b"), edge)
-	for j in range(7):
-		var y: float = 45.0 + float(j) * 36.0
-		draw_line(Vector2(153, y), Vector2(487, y), Color("#231b42"), 1.0)
-	for j in range(4):
-		draw_arc(Vector2(320, 170), 42.0 + float(j) * 25.0, 0, TAU, 48, Color("#261d45"), 1.0, true)
+	arcade_panel(Rect2(142, 26, 356, 279), stage_color(0), edge)
+	if arcade_backdrop != null:
+		draw_texture_rect(arcade_backdrop, Rect2(151, 35, 338, 266), false)
+	cavern_art()
 	for j in range(3):
 		draw_line(Vector2(146 + j * 2, 35), Vector2(146 + j * 2, 294), edge.darkened(float(j) * .15), 1)
 		draw_line(Vector2(494 - j * 2, 35), Vector2(494 - j * 2, 294), edge.darkened(float(j) * .15), 1)
