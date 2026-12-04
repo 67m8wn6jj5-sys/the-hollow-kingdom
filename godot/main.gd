@@ -67,6 +67,9 @@ var shot_pos := Vector2.ZERO
 var shot_vel := Vector2.ZERO
 var state: String = "play"
 var burst: Array[Dictionary] = []
+var pop_shells: Array[Dictionary] = []
+var clear_waves: Array[Dictionary] = []
+const MAX_POP_SHELLS: int = 96
 var falling_bubbles: Array[Dictionary] = []
 var drop_notice: String = ""
 var notice: String = ""
@@ -285,6 +288,8 @@ func start_level() -> void:
 	bow_draw = 0.0
 	board.clear()
 	burst.clear()
+	pop_shells.clear()
+	clear_waves.clear()
 	falling_bubbles.clear()
 	rings.clear()
 	score_fx.clear()
@@ -463,14 +468,16 @@ func erase_bubble(cell: Vector2i, dropped: bool) -> void:
 		board.erase(cell)
 		return
 	var tint: Color = piece_tint(color_index)
-	add_ring(p, tint, 23.0)
+	if pop_shells.size() < MAX_POP_SHELLS:
+		pop_shells.append({"p": p, "c": tint, "t": .22, "phase": float(cell.x * 3 + cell.y * 5) * .21})
 	# Cap cosmetic particles during huge chain clears; never affect the board.
 	for i in range(POP_PARTICLES):
 		if burst.size() >= MAX_POP_PARTICLES:
 			break
 		var angle: float = TAU * float(i) / float(POP_PARTICLES) + float(cell.x + cell.y) * .19
-		var speed: float = 48.0 + float(i % 4) * 23.0
-		burst.append({"p": p, "v": Vector2.from_angle(angle) * speed, "t": 0.48, "c": tint})
+		var speed: float = 54.0 + float(i % 4) * 25.0
+		var life: float = .28 + float(i % 4) * .055
+		burst.append({"p": p + Vector2.from_angle(angle) * 6.0, "v": Vector2.from_angle(angle) * speed, "t": life, "life": life, "c": tint, "kind": i % 3, "size": 1.4 + float(i % 4) * .65})
 	board.erase(cell)
 
 func resolve(cell: Vector2i) -> int:
@@ -485,6 +492,11 @@ func resolve(cell: Vector2i) -> int:
 	for n in cluster:
 		pop_center += center(n)
 	pop_center /= float(popped)
+	if popped >= 5 and clear_waves.size() < 6:
+		var spread: float = 0.0
+		for n in cluster:
+			spread = maxf(spread, center(n).distance_to(pop_center))
+		clear_waves.append({"p": pop_center, "c": piece_tint(int(board[cell])), "t": .42, "size": clampf(spread + 25.0, 32.0, 110.0)})
 	play_sound("pop", clampf(1.0 + float(popped - 3) * 0.04, 1.0, 1.4))
 	add_score_fx(pop_center, "+%d" % (popped * 10), Color("#fff0a0"))
 	var cracked: Dictionary = {}
@@ -538,6 +550,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 		state = "lose"
 		return
 	board[cell] = loaded
+	add_ring(center(cell), piece_tint(loaded).lightened(.25), 16.0)
 	mascot_match = resolve(cell)
 	mascot_reaction_time = 0.65 if mascot_match == 0 else (1.50 if mascot_match >= 5 else 1.18)
 	mascot_reaction_duration = mascot_reaction_time
@@ -574,6 +587,14 @@ func _physics_process(delta: float) -> void:
 			if hit.x >= 0 or shot_pos.y <= TOP + depth:
 				attach(shot_pos, hit)
 				break
+	for i in range(pop_shells.size() - 1, -1, -1):
+		pop_shells[i]["t"] -= delta
+		if float(pop_shells[i]["t"]) <= 0.0:
+			pop_shells.remove_at(i)
+	for i in range(clear_waves.size() - 1, -1, -1):
+		clear_waves[i]["t"] -= delta
+		if float(clear_waves[i]["t"]) <= 0.0:
+			clear_waves.remove_at(i)
 	for i in range(burst.size() - 1, -1, -1):
 		var b: Dictionary = burst[i]
 		b["t"] = float(b["t"]) - delta
@@ -581,7 +602,8 @@ func _physics_process(delta: float) -> void:
 			burst.remove_at(i)
 		else:
 			b["p"] += b["v"] * delta
-			b["v"] += Vector2(0, 150) * delta
+			b["v"] *= maxf(0.0, 1.0 - delta * 2.6)
+			b["v"] += Vector2(0, 100) * delta
 	for i in range(falling_bubbles.size() - 1, -1, -1):
 		var b: Dictionary = falling_bubbles[i]
 		b["v"] += Vector2(0, 650) * delta
@@ -1382,6 +1404,53 @@ func draw_bow() -> void:
 		draw_arc(projectile, R + 1.5, 0, TAU, 36, Color("#ffcc69"), 2.4, true)
 		bubble(projectile, loaded)
 
+# Visual-only effects use no gameplay RNG and do not alter collision or timing.
+func draw_pop_effects() -> void:
+	for wave in clear_waves:
+		var p: Vector2 = wave["p"]
+		var t: float = clampf(1.0 - float(wave["t"]) / .42, 0.0, 1.0)
+		var radius: float = lerpf(12.0, float(wave["size"]), 1.0 - pow(1.0 - t, 2.0))
+		var tint: Color = wave["c"]
+		tint.a = .36 * (1.0 - t) * (1.0 - t)
+		draw_arc(p, radius, 0.0, TAU, 40, tint, 3.0 * (1.0 - t) + .5, true)
+		tint = tint.lightened(.55)
+		tint.a = .24 * (1.0 - t)
+		draw_arc(p, radius * .72, 0.0, TAU, 32, tint, 1.0, true)
+	for shell in pop_shells:
+		var p: Vector2 = shell["p"]
+		var t: float = clampf(1.0 - float(shell["t"]) / .22, 0.0, 1.0)
+		var fade: float = (1.0 - t) * (1.0 - t)
+		var tint: Color = shell["c"]
+		tint.a = .25 * fade
+		draw_circle(p, R * (1.0 + .35 * t), tint)
+		var shine: Color = tint.lightened(.75)
+		shine.a = .85 * fade
+		if t < .28:
+			draw_circle(p, R * (1.0 - t * 1.5), Color(1.0, 1.0, .94, .48 * (1.0 - t / .28)))
+		var phase: float = shell["phase"]
+		for j in range(4):
+			var angle: float = phase + float(j) * TAU / 4.0
+			var radius: float = R * (1.0 + .8 * t)
+			draw_arc(p, radius, angle + t * .25, angle + t * .25 + .95 * (1.0 - t), 8, shine, 1.6 * (1.0 - t) + .6, true)
+	for particle in burst:
+		var life: float = clampf(float(particle["t"]) / float(particle.get("life", .48)), 0.0, 1.0)
+		var p: Vector2 = particle["p"]
+		if p.x < LEFT + 2.0 or p.x > RIGHT - 2.0 or p.y < TOP - R or p.y > 343.0:
+			continue
+		var tint: Color = particle["c"]
+		tint = tint.lightened(.36)
+		tint.a = life * life
+		var radius: float = float(particle.get("size", 2.5)) * (.4 + .6 * life)
+		var kind: int = int(particle.get("kind", 0))
+		if kind == 0:
+			sparkle(p, radius * 1.5, tint)
+		elif kind == 1:
+			var v: Vector2 = particle["v"]
+			draw_line(p - v.normalized() * radius * 2.4, p, tint, maxf(.8, radius), true)
+		else:
+			draw_circle(p, radius, tint)
+		draw_circle(p, maxf(.4, radius * .32), Color(1.0, .97, .84, tint.a))
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), BG)
 	if arcade_backdrop != null:
@@ -1477,15 +1546,7 @@ func _draw() -> void:
 		label_at(Vector2(508, 195), notice, 12, gold)
 		if not drop_notice.is_empty():
 			label_at(Vector2(508, 211), drop_notice, 12, Color("#a6ff83"))
-	for b in burst:
-		var tint: Color = b["c"]
-		tint.a = clampf(float(b["t"]) / 0.48, 0, 1)
-		var p: Vector2 = b["p"]
-		var size: float = 4.8 * tint.a
-		sparkle(p, size, tint.lightened(.35))
-		var core := Color("#fff7d9")
-		core.a = tint.a
-		draw_circle(p, size * .24, core)
+	draw_pop_effects()
 	for ring in rings:
 		var tint: Color = ring["c"]
 		var life: float = clampf(float(ring["t"]) / 0.38, 0.0, 1.0)
@@ -1564,6 +1625,7 @@ func run_self_test() -> void:
 			success = success and still[Mesh.ARRAY_VERTEX] != moving[Mesh.ARRAY_VERTEX]
 	success = success and mascot_pose() == 0
 	success = success and falling_bubbles.size() == 1 and burst.size() == 3 * POP_PARTICLES and drop_notice == "DROP +20"
+	success = success and pop_shells.size() >= 3 and pop_shells.size() <= MAX_POP_SHELLS
 	if falling_bubbles.size() == 1:
 		var original_y: float = falling_bubbles[0]["p"].y
 		_physics_process(0.1)
