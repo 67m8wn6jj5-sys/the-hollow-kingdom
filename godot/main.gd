@@ -19,6 +19,8 @@ var mascot_meshes: Array[ArrayMesh] = []
 var mascot_blink_textures: Array[Texture2D] = []
 var mascot_match: int = 0
 var mascot_reaction_time: float = 0.0
+var mascot_reaction_duration: float = 0.0
+var mascot_motion_phase: Array[float] = [0.0, 0.0]
 var mascot_clock: float = 0.0
 var mascot_visual_pose: Array[int] = [0, 0]
 var mascot_pose_age: Array[float] = [0.0, 0.0]
@@ -241,6 +243,7 @@ func start_level() -> void:
 	stop_sound("draw")
 	mascot_match = 0
 	mascot_reaction_time = 0.0
+	mascot_reaction_duration = 0.0
 	mascot_clock = 0.0
 	for row in range(2):
 		mascot_visual_pose[row] = 0
@@ -248,6 +251,7 @@ func start_level() -> void:
 		mascot_offsets[row] = Vector2.ZERO
 		mascot_scales[row] = Vector2.ONE
 		mascot_tilts[row] = 0.0
+		mascot_motion_phase[row] = float(row) * .4
 	make_arcade_backdrop()
 	bow_draw = 0.0
 	board.clear()
@@ -507,6 +511,7 @@ func attach(p: Vector2, hit: Vector2i) -> void:
 	board[cell] = loaded
 	mascot_match = resolve(cell)
 	mascot_reaction_time = 0.65 if mascot_match == 0 else (1.5 if mascot_match >= 5 else 0.85)
+	mascot_reaction_duration = mascot_reaction_time
 	for row in range(2):
 		mascot_pose_age[row] = 0.0
 	if board.is_empty():
@@ -829,14 +834,36 @@ func mascot_pose() -> int:
 		return 3
 	return 0
 
+# Visual-only performance direction: Flint is excitable, Lira more composed.
+func mascot_character_pose(row: int) -> int:
+	if state != "play":
+		return mascot_pose()
+	if timer_started and countdown <= 3.0:
+		return 1
+	if ceiling_flash > .04:
+		return 1
+	if aiming or flying:
+		return 1
+	if mascot_reaction_time > 0.0:
+		var elapsed: float = mascot_reaction_duration - mascot_reaction_time
+		if row == 1 and elapsed < .12:
+			return 1
+		if row == 1 and mascot_match >= 3:
+			return 2
+		if row == 0 and mascot_match == 0 and elapsed > .38:
+			return 0
+	return mascot_pose()
+
 # Drive movement independently for each illustrated character. No game state
 # or random number generator is changed by cosmetic animation.
 func update_mascots(delta: float) -> void:
 	mascot_clock += delta
 	mascot_reaction_time = maxf(0.0, mascot_reaction_time - delta)
-	var desired: int = mascot_pose()
 	var blend: float = 1.0 - exp(-delta * 15.0)
 	for row in range(2):
+		var desired: int = mascot_character_pose(row)
+		var motion_rate: float = (1.9 if row == 0 else 2.8) * (1.75 if desired == 2 else (.55 if desired == 3 else 1.0))
+		mascot_motion_phase[row] = fposmod(mascot_motion_phase[row] + delta * motion_rate, 1.0)
 		if mascot_visual_pose[row] != desired:
 			mascot_visual_pose[row] = desired
 			mascot_pose_age[row] = 0.0
@@ -850,10 +877,12 @@ func update_mascots(delta: float) -> void:
 		var tilt: float = sin(phase * .55) * .018
 		if desired == 2:
 			# Two energetic hops on a combo; victory settles into a slower cheer.
-			var cheer: float = absf(sin(age * 9.0 + float(row) * .4)) * maxf(.28 if state == "clear" else 0.0, 1.0 - age / 1.25)
-			offset.y -= cheer * (5.2 if row == 0 else 7.0)
-			shape += Vector2(-.055, .08) * cheer
-			tilt += sin(age * 9.0) * .06 * cheer
+			var tempo: float = 8.0 if row == 0 else 11.0
+			var cheer: float = absf(sin(age * tempo)) * maxf(.28 if state == "clear" else 0.0, 1.0 - age / 1.25)
+			offset.y -= cheer * (6.0 if row == 0 else 9.0)
+			offset.x += sin(age * tempo * .5) * (1.5 if row == 0 else 2.5) * cheer
+			shape += Vector2(-.045, .065) * cheer
+			tilt += sin(age * tempo) * .065 * cheer
 		elif desired == 1:
 			# The characters lean in toward the launch and tilt with shot height.
 			var target_y: float = shot_pos.y if flying else (LAUNCH.y + aim.y * 180.0 if aiming else 190.0)
@@ -862,7 +891,12 @@ func update_mascots(delta: float) -> void:
 			offset.y += look * 2.0
 			tilt += inward * look * .055
 			if timer_started and countdown <= 3.0:
-				offset.x += sin(phase * 3.5) * 1.4
+				offset.x += sin(phase * 3.5) * (1.2 if row == 0 else 2.4)
+			if ceiling_flash > .04:
+				var surprise: float = sin(clampf((.55 - ceiling_flash) / .51, 0.0, 1.0) * PI)
+				offset.y -= surprise * (4.0 if row == 0 else 7.0)
+				offset.x -= inward * surprise * 3.0
+				shape += Vector2(-.04, .05) * surprise
 		elif desired == 3:
 			# A short recoil on a miss, then a slow disappointed slump.
 			offset.y += 2.2 + maxf(0.0, 1.0 - age * 3.0) * 2.0
@@ -983,8 +1017,7 @@ func draw_mascot(p: Vector2, row: int) -> void:
 	if row == 1:
 		shape.x *= -1.0
 	draw_set_transform(position, mascot_tilts[row], shape)
-	var rate: float = (1.9 if row == 0 else 2.8) * (1.75 if pose == 2 else (.55 if pose == 3 else 1.0))
-	var frame: int = int(mascot_clock * rate * float(MASCOT_MOTION_FRAMES)) % MASCOT_MOTION_FRAMES
+	var frame: int = mini(MASCOT_MOTION_FRAMES - 1, int(mascot_motion_phase[row] * float(MASCOT_MOTION_FRAMES)))
 	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
 	var blink: int = mascot_blink_stage(mascot_clock, row, pose)
 	var art: Texture2D = MASCOT_ATLAS
@@ -1392,6 +1425,25 @@ func run_self_test() -> void:
 			for i in range(0, pcm.size(), 2):
 				peak = maxi(peak, absi(pcm.decode_s16(i)))
 			success = success and peak > 500 and peak < 28000 and absi(pcm.decode_s16(pcm.size() - 2)) < 20
+	# Character performance is independent of the board and score.
+	start_level()
+	var untouched_board: Dictionary = board.duplicate()
+	var untouched_score: int = score
+	mascot_match = 3
+	mascot_reaction_duration = .85
+	mascot_reaction_time = .85
+	success = success and mascot_character_pose(0) == 0 and mascot_character_pose(1) == 1
+	update_mascots(.2)
+	success = success and mascot_visual_pose[0] == 0 and mascot_visual_pose[1] == 2
+	mascot_match = 0
+	mascot_reaction_duration = .65
+	mascot_reaction_time = .15
+	success = success and mascot_character_pose(0) == 0 and mascot_character_pose(1) == 3
+	ceiling_flash = .45
+	success = success and mascot_character_pose(0) == 1 and mascot_character_pose(1) == 1
+	update_mascots(.1)
+	success = success and board == untouched_board and score == untouched_score
+	success = success and mascot_motion_phase[0] >= 0.0 and mascot_motion_phase[0] < 1.0
 	print("BUBBLE_FORGE_TOUCH_TEST: ", "PASS" if success else "FAIL")
 	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
 	get_tree().quit(0 if success else 1)
