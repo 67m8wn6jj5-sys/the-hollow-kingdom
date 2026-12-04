@@ -22,6 +22,9 @@ var mascot_reaction_time: float = 0.0
 var mascot_reaction_duration: float = 0.0
 var mascot_motion_phase: Array[float] = [0.0, 0.0]
 var mascot_clock: float = 0.0
+var result_age: float = 0.0
+var intro_age: float = 0.0
+var presentation_state: String = "play"
 var mascot_visual_pose: Array[int] = [0, 0]
 var mascot_pose_age: Array[float] = [0.0, 0.0]
 var mascot_offsets: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
@@ -245,6 +248,9 @@ func start_level() -> void:
 	mascot_reaction_time = 0.0
 	mascot_reaction_duration = 0.0
 	mascot_clock = 0.0
+	result_age = 0.0
+	intro_age = 0.0
+	presentation_state = "play"
 	for row in range(2):
 		mascot_visual_pose[row] = 0
 		mascot_pose_age[row] = 0.0
@@ -570,6 +576,7 @@ func _physics_process(delta: float) -> void:
 			score_fx.remove_at(i)
 	notice_time = maxf(0, notice_time - delta)
 	update_mascots(delta)
+	update_presentation(delta)
 	queue_redraw()
 
 # Bake the glossy bubble art once, instead of rebuilding hundreds of
@@ -1035,6 +1042,83 @@ func draw_mascot(p: Vector2, row: int) -> void:
 		sparkle(p + Vector2(-49, -26), 4.0, glow)
 		sparkle(p + Vector2(49, -25), 3.0, glow)
 
+# Presentation clocks are cosmetic only: no input lock, board mutation or RNG.
+func update_presentation(delta: float) -> void:
+	if presentation_state != state:
+		presentation_state = state
+		result_age = 0.0
+	if state != "play":
+		result_age += delta
+	elif not start_pending:
+		intro_age = minf(2.0, intro_age + delta)
+
+func centered_label(x: float, y: float, value: String, size: int, tint: Color) -> void:
+	var font: Font = ThemeDB.fallback_font
+	var w: float = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	label_at(Vector2(x - w * .5, y), value, size, tint)
+
+# Reuse the approved, already animated art inside the result card.
+func result_mascot(p: Vector2, row: int, won: bool) -> void:
+	var pose: int = 2 if won else 3
+	var age: float = maxf(0.0, result_age - float(row) * .14)
+	var hop: float = absf(sin(age * (7.0 if row == 0 else 10.0))) * 7.0 * maxf(.25, 1.0 - age * .25) if won else 0.0
+	var scale_amount: float = .90 + .05 * sin(age * 5.0) if won else .87
+	var shape := Vector2(scale_amount * (-1.0 if row == 1 else 1.0), scale_amount)
+	var dims := Vector2(102, 63.75)
+	var cell_size: Vector2 = MASCOT_ATLAS.get_size() / Vector2(4, 2)
+	var source := Rect2(Vector2(float(pose), float(row)) * cell_size, cell_size)
+	var frame: int = mini(MASCOT_MOTION_FRAMES - 1, int(mascot_motion_phase[row] * float(MASCOT_MOTION_FRAMES)))
+	var mesh_index: int = (row * 4 + pose) * MASCOT_MOTION_FRAMES + frame
+	draw_set_transform(p + Vector2(0, -hop), sin(age * 5.0) * .04 if won else 0.0, shape)
+	if mesh_index < mascot_meshes.size() and mascot_meshes[mesh_index].get_surface_count() > 0:
+		draw_mesh(mascot_meshes[mesh_index], MASCOT_ATLAS)
+	else:
+		draw_texture_rect_region(MASCOT_ATLAS, Rect2(-dims * .5, dims), source, Color.WHITE, false, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func draw_result_card() -> void:
+	var won: bool = state == "clear"
+	var gold := Color("#ffc75a")
+	var tint := gold if won else Color("#e19ac8")
+	var age: float = result_age
+	# A deterministic, bounded shower of sparks behind the card.
+	if won:
+		for i in range(44):
+			var phase: float = float(i) / 44.0
+			var life: float = fposmod(age * .53 + phase, 1.0)
+			var p := Vector2(160.0 + float((i * 71) % 320) + sin(life * 5.0 + float(i)) * 7.0, 38.0 + life * 257.0)
+			var c: Color = piece_tint(i % COLORS.size()).lightened(.4)
+			c.a = sin(life * PI) * .85
+			sparkle(p, 2.0 + float(i % 3) * 1.2, c)
+	arcade_panel(Rect2(155, 91, 330, 177), Color("#2b204d"), tint)
+	centered_label(320, 121, "STAGE CLEAR!" if won else "GAME OVER", 23, tint)
+	result_mascot(Vector2(215, 171), 0, won)
+	result_mascot(Vector2(425, 171), 1, won)
+	centered_label(320, 153, "TOTAL SCORE", 10, Color("#ded0ff"))
+	centered_label(320, 178, str(score), 21, Color("#fff5cf"))
+	if won:
+		centered_label(320, 198, "STAGE BONUS +%d" % (100 * level), 11, gold)
+		centered_label(320, 220, "NEXT: " + STAGE_NAMES[level % STAGE_NAMES.size()], 13, Color("#d6f6ff"))
+	else:
+		centered_label(320, 215, "STAGE %02d" % level, 13, Color("#ded0ff"))
+	arcade_panel(Rect2(226, 231, 188, 29), Color("#235e76") if won else Color("#493257"), tint)
+	centered_label(320, 251, "TAP TO CONTINUE" if won else "TAP TO RETRY", 14, Color("#fff6e0"))
+
+func draw_stage_intro() -> void:
+	if start_pending or timer_started or state != "play" or intro_age >= 1.8:
+		return
+	# Keep the board and touch controls usable even during the title reveal.
+	var opacity: float = clampf((1.8 - intro_age) * 3.0, 0.0, 1.0)
+	var tint: Color = stage_color(3)
+	tint.a = opacity
+	var fill := Color("#1c1733")
+	fill.a = opacity * .86
+	var rect := Rect2(182, 220, 276, 45)
+	draw_rect(rect, fill)
+	draw_rect(rect, tint, false, 1.5)
+	centered_label(320, 235, "STAGE %02d" % level, 10, tint)
+	centered_label(320, 254, STAGE_NAMES[(level - 1) % STAGE_NAMES.size()], 17, tint)
+
 func draw_guide() -> void:
 	var p: Vector2 = LAUNCH
 	var d: Vector2 = aim
@@ -1221,6 +1305,7 @@ func _draw() -> void:
 		var p: Vector2 = fx["p"]
 		p.x = clampf(p.x - 24, LEFT + 3, RIGHT - 84)
 		label_at(p, fx["text"], 19, tint.lightened(.25))
+	draw_stage_intro()
 	if start_pending:
 		arcade_panel(Rect2(155, 89, 330, 170), Color("#2b204d"), gold)
 		sparkle(Vector2(184, 119), 13, cyan)
@@ -1231,12 +1316,7 @@ func _draw() -> void:
 		label_at(Vector2(190, 208), "Tap to enable arcade sound", 16)
 		label_at(Vector2(204, 233), "Match 3 or more bubbles", 14, Color("#ded0ff"))
 	elif state != "play" and falling_bubbles.is_empty():
-		arcade_panel(Rect2(155, 110, 330, 140), Color("#2b204d"), gold)
-		sparkle(Vector2(185, 140), 12, cyan)
-		sparkle(Vector2(455, 140), 12, cyan)
-		label_at(Vector2(227, 154), "BOARD CLEAR!" if state == "clear" else "GAME OVER", 23, gold)
-		label_at(Vector2(223, 184), "Score: %d" % score, 18)
-		label_at(Vector2(204, 220), "Tap for next level" if state == "clear" else "Tap to try again", 16)
+		draw_result_card()
 
 func run_self_test() -> void:
 	# Startup tap is consumed and does not fire a shot or start the timer.
@@ -1444,6 +1524,24 @@ func run_self_test() -> void:
 	update_mascots(.1)
 	success = success and board == untouched_board and score == untouched_score
 	success = success and mascot_motion_phase[0] >= 0.0 and mascot_motion_phase[0] < 1.0
+	# Result presentation must never advance a level or award extra points.
+	start_level()
+	var before_level: int = level
+	var before_score: int = score
+	state = "clear"
+	update_presentation(.25)
+	success = success and is_equal_approx(result_age, .25) and level == before_level and score == before_score
+	update_presentation(.5)
+	success = success and is_equal_approx(result_age, .75)
+	press(Vector2(320, 245))
+	success = success and level == before_level + 1 and state == "play" and is_zero_approx(result_age)
+	update_presentation(.5)
+	success = success and is_equal_approx(intro_age, .5) and not timer_started
+	state = "lose"
+	update_presentation(.1)
+	success = success and is_equal_approx(result_age, .1)
+	press(Vector2(320, 245))
+	success = success and state == "play" and level == 1 and score == 0
 	print("BUBBLE_FORGE_TOUCH_TEST: ", "PASS" if success else "FAIL")
 	print("BUBBLE_FORGE_SELF_TEST: ", "PASS" if success else "FAIL")
 	get_tree().quit(0 if success else 1)
