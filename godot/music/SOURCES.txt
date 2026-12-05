@@ -3,3 +3,9 @@ J. S. Bach: Prelude No. 2 in C minor, BWV 847. Kimiko Ishizaka, Open Well-Temper
 Frederic Chopin: Fantaisie-Impromptu, Op. 66. Frank Levy, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_Impromptu_No._4_in_C-sharp_minor,_Op._66_%27Fantaisie-Impromptu%27_(Frank_Levy).flac
 Frederic Chopin: Revolutionary Etude, Op. 10 No. 12. Edward Neeman, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_12_%C3%89tudes,_Op._10_-_No._12_in_C_minor_%27Revolutionary%27_(Edward_Neeman).flac
 Edits: complete piano performances, stereo Vorbis and loudness balancing; no cuts, pitch changes, synthesis or music downloads during gameplay.
+
+PIANO_LOOPS_V1
+Loop edits supersede full-performance playback. Opening-theme excerpts selected by harmonic/rhythmic recurrence analysis, retaining original tempo and pitch. Stage-specific looping; subjective musical seam quality requires listening.
+bach_c_minor: source 6.671s to 45.376s; 38.705s loop; match score 0.909; 45 ms boundary blend, 4 ms edge taper; decoded seam delta 0.00575.
+chopin_fantaisie: source 13.590s to 46.518s; 32.928s loop; match score 0.911; 45 ms boundary blend, 4 ms edge taper; decoded seam delta 0.00128.
+chopin_revolutionary: source 2.805s to 42.531s; 39.726s loop; match score 0.945; 45 ms boundary blend, 4 ms edge taper; decoded seam delta 0.00031.
