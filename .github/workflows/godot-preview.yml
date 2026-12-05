@@ -258,40 +258,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -q '^PIANO_LOOPS_V1
-      - name: Run match-three mechanics checks
-        shell: bash
-        run: |
-          set -o pipefail
-          timeout 45s godot --headless --path godot -- --self-test 2>&1 | tee /tmp/bubble-test.log
-          grep -q 'BUBBLE_FORGE_SELF_TEST: PASS' /tmp/bubble-test.log
-          if grep -E 'SCRIPT ERROR|Parse Error' /tmp/bubble-test.log; then exit 1; fi
-      - run: godot --headless --path godot --quit-after 60
-      - run: mkdir -p web-build && godot --headless --path godot --export-release Web ../web-build/index.html
-      - uses: actions/upload-artifact@v4
-        with:
-          name: godot-web-preview
-          path: web-build/
-      - name: Publish isolated preview to development branch only
-        if: github.ref == 'refs/heads/godot-development'
-        shell: bash
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch origin godot-development
-          if [ "$(git rev-parse origin/godot-development)" != "$GITHUB_SHA" ]; then
-            echo "Newer source revision exists; skipping stale preview"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p godot-preview
-          cp -a web-build/. godot-preview/
-          printf '%s\n' "$GITHUB_SHA" > godot-preview/source-revision.txt
-          git add -f godot-preview/ godot/sfx/*.wav godot/sfx/SOURCES.txt godot/music/*.ogg godot/music/SOURCES.txt
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Build isolated Godot web preview"
-          git push origin HEAD:refs/heads/godot-development
- godot/music/SOURCES.txt; then
+          if grep -Fxq 'PIANO_LOOPS_V1' godot/music/SOURCES.txt; then
             echo 'Using committed phrase-matched loops'
             exit 0
           fi
