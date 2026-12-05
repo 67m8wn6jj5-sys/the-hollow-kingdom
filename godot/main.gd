@@ -1724,9 +1724,9 @@ func run_self_test() -> void:
 	var large_pop: AudioStreamWAV = sounds["pop"][2]
 	success = success and small_pop.get_length() > .12 and medium_pop.get_length() > small_pop.get_length() and large_pop.get_length() > medium_pop.get_length()
 	var draw_sample: AudioStreamWAV = sounds["draw"][0]
-	success = success and draw_sample.get_length() > 0.02 and draw_sample.get_length() <= 1.41
+	success = success and draw_sample.get_length() > 0.02 and draw_sample.get_length() <= 0.20
 	var release_sample: AudioStreamWAV = sounds["shoot"][0]
-	success = success and release_sample.get_length() > 0.02 and release_sample.get_length() <= 0.66 and voice_keys.count("shoot") == 2
+	success = success and release_sample.get_length() > 0.02 and release_sample.get_length() <= 0.15 and voice_keys.count("shoot") == 2
 	success = success and voice_keys.count("bounce") == 6
 	# Both real wall collisions must reverse the horizontal velocity.
 	board.clear()
