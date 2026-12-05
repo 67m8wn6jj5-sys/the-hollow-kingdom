@@ -87,6 +87,12 @@ var score_fx: Array[Dictionary] = []
 var sounds: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
 var muted: bool = false
+var music_muted: bool = false
+var music_player: AudioStreamPlayer
+var music_tracks: Array[AudioStreamOggVorbis] = []
+var music_index: int = 0
+const MUSIC_FILES = ["winter", "mountain_king", "beethoven_5"]
+const MUSIC_VOLUME_DB: float = -9.0
 var testing: bool = false
 var start_pending: bool = true
 
@@ -98,6 +104,7 @@ func _ready() -> void:
 		push_error("Licensed sound bank failed to load")
 		get_tree().quit(1)
 		return
+	make_music()
 	make_bubble_textures()
 	make_mascot_meshes()
 	make_mascot_blinks()
@@ -144,6 +151,47 @@ func make_sounds() -> void:
 				voice_keys.append(key)
 				voice_variants.append(variant)
 				voice_priority.append(0)
+
+# A continuous soundtrack, independent of shots, stage changes and SFX mute.
+func make_music() -> void:
+	music_player = AudioStreamPlayer.new()
+	music_player.volume_db = MUSIC_VOLUME_DB
+	if OS.has_feature("web"):
+		music_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
+	add_child(music_player)
+	music_player.finished.connect(advance_music)
+	for name in MUSIC_FILES:
+		var path: String = "res://music/%s.ogg" % name
+		if ResourceLoader.exists(path):
+			var track: AudioStreamOggVorbis = load(path) as AudioStreamOggVorbis
+			if track != null:
+				track.loop = false
+				music_tracks.append(track)
+
+func play_music() -> void:
+	if testing or start_pending or music_muted or music_tracks.is_empty() or music_player == null:
+		return
+	var track: AudioStreamOggVorbis = music_tracks[music_index]
+	music_player.stream = track
+	if OS.has_feature("web") and track.can_be_sampled():
+		AudioServer.register_stream_as_sample(track)
+	music_player.volume_db = MUSIC_VOLUME_DB
+	music_player.play()
+
+func advance_music() -> void:
+	if music_tracks.is_empty():
+		return
+	music_index = (music_index + 1) % music_tracks.size()
+	play_music()
+
+func toggle_music() -> void:
+	music_muted = not music_muted
+	if music_player == null:
+		return
+	if music_muted:
+		music_player.stop()
+	else:
+		play_music()
 
 func play_sound(key: String, pitch: float = 1.0, variant: int = -1) -> void:
 	if muted or testing or voices.is_empty() or not sounds.has(key):
@@ -347,7 +395,10 @@ func set_aim(p: Vector2) -> void:
 func press(p: Vector2) -> void:
 	if start_pending:
 		return
-	if Rect2(507, 240, 118, 32).has_point(p):
+	if Rect2(567, 240, 58, 32).has_point(p):
+		toggle_music()
+		return
+	if Rect2(507, 240, 58, 32).has_point(p):
 		muted = not muted
 		if muted:
 			for player in voices:
@@ -383,6 +434,7 @@ func release(p: Vector2) -> void:
 	# Start on release: Safari grants audio permission on a completed tap.
 	if start_pending:
 		start_pending = false
+		play_music()
 		play_sound("drop")
 		queue_redraw()
 		return
@@ -1508,8 +1560,12 @@ func _draw() -> void:
 	draw_mascot(Vector2(565, 151), 1)
 	if urgent:
 		hud_text(566, 228, "HURRY!", 17, Color("#ff6878"))
-	arcade_panel(Rect2(507, 240, 118, 32), ink.lightened(.08), brass)
-	hud_text(566, 260, "SOUND OFF" if muted else "SOUND ON", 12, parchment)
+	arcade_panel(Rect2(507, 240, 58, 32), ink.lightened(.08), brass)
+	hud_text(536, 252, "SFX", 9, muted_gold)
+	hud_text(536, 266, "OFF" if muted else "ON", 11, muted_gold if muted else parchment)
+	arcade_panel(Rect2(567, 240, 58, 32), ink.lightened(.08), brass)
+	hud_text(596, 252, "MUSIC", 9, muted_gold)
+	hud_text(596, 266, "OFF" if music_muted else "ON", 11, muted_gold if music_muted else parchment)
 	arcade_panel(Rect2(507, 280, 118, 68), Color("#203740"), Color("#80c8c9"))
 	hud_text(566, 308, "SWAP", 20, parchment)
 	hud_text(566, 329, "CURRENT / NEXT", 9, Color("#a4cbca"))
@@ -1576,6 +1632,22 @@ func run_self_test() -> void:
 	board[Vector2i(0, 1)] = 0
 	board[Vector2i(0, 2)] = 1
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
+	var music_ok: bool = music_tracks.size() == MUSIC_FILES.size() and music_player != null
+	for track in music_tracks:
+		music_ok = music_ok and track.get_length() > 90.0 and not track.loop
+	var original_music_index: int = music_index
+	advance_music()
+	music_ok = music_ok and music_index == (original_music_index + 1) % MUSIC_FILES.size()
+	press(Vector2(596, 255))
+	music_ok = music_ok and music_muted and not muted
+	press(Vector2(536, 255))
+	music_ok = music_ok and muted and music_muted
+	press(Vector2(536, 255))
+	press(Vector2(596, 255))
+	music_ok = music_ok and not muted and not music_muted
+	music_index = original_music_index
+	print("BUBBLE_FORGE_MUSIC_TEST: ", "PASS" if music_ok else "FAIL")
+	success = success and music_ok
 	success = success and MASCOT_ATLAS.get_size() == Vector2(320, 100)
 	success = success and MASCOT_FRAME_ATLAS.get_size() == Vector2(480, 200)
 	success = success and illustrated_frame(0.0, 0, true) == 0 and illustrated_frame(.5, 1, true) == 3
