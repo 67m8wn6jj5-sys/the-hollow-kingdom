@@ -375,8 +375,7 @@ func press(p: Vector2) -> void:
 	if p.x < LEFT - 30 or p.x > RIGHT + 30 or (p.y > LAUNCH.y - 8 and p.distance_to(LAUNCH) > 30.0):
 		return
 	timer_started = true
-	if not aiming:
-		play_sound("draw")
+	# Silent aiming: retain the recorded draw asset for reversible audio tuning.
 	aiming = true
 	set_aim(p)
 
@@ -1715,7 +1714,7 @@ func run_self_test() -> void:
 	success = success and resolve(Vector2i(0, 1)) == 5 and board.is_empty() and score == 70
 	success = success and falling_bubbles.size() == 2 and int(falling_bubbles[0]["color"]) == STONE
 	success = success and sounds.size() == 7 and sounds.has("draw") and voices.size() == 22 and voice_keys.size() == 22
-	# Drawing is a one-shot preloaded effect, never restarted by aim drags.
+	# Draw sample stays preloaded for optional future use; aiming is silent.
 	success = success and voice_keys.count("draw") == 2
 	success = success and voice_variants.size() == voices.size()
 	success = success and pop_sound_tier(3) == 0 and pop_sound_tier(5) == 1 and pop_sound_tier(8) == 2
