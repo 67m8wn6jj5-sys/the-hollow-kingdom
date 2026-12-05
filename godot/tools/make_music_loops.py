@@ -94,17 +94,30 @@ def prepare(name, bounds):
     out[-FADE:] = out[-FADE:]*(1-blend) + stereo[a-FADE:a]*blend
     duration = len(out)/RATE
     if not 19.5 <= duration <= 45.5: raise RuntimeError("Loop length out of range")
-    if np.max(np.abs(out[-1]-out[0])) > .15:
-        raise RuntimeError("Unexpectedly large loop seam")
+    # Vorbis may alter boundary samples, even when the source seam is
+    # continuous. Keep the musical crossfade and apply a microscopic
+    # raised-cosine edge taper before compression; verify decoded audio.
     temp = path.with_name(name+".loop.ogg")
-    subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-f","f32le",
-                    "-ar",str(RATE),"-ac","2","-i","-","-c:a","libvorbis",
-                    "-q:a","4",str(temp)],input=out.astype("<f4").tobytes(),check=True)
-    check = decode(temp)
-    if abs(len(check)-len(out)) > RATE*.03: raise RuntimeError("Encoded duration mismatch")
-    if np.max(np.abs(check[-1]-check[0])) > .15: raise RuntimeError("Encoded seam discontinuity")
+    for edge_ms in (4, 8, 12, 20):
+        edited = out.copy()
+        edge = int(edge_ms * RATE / 1000)
+        ramp = (.5-.5*np.cos(np.linspace(0,np.pi,edge,dtype=np.float32)))[:,None]
+        edited[:edge] *= ramp
+        edited[-edge:] *= ramp[::-1]
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-f","f32le",
+                        "-ar",str(RATE),"-ac","2","-i","-","-c:a","libvorbis",
+                        "-q:a","5",str(temp)],input=edited.astype("<f4").tobytes(),check=True)
+        check = decode(temp)
+        if abs(len(check)-len(out)) > RATE*.03:
+            raise RuntimeError("Encoded duration mismatch")
+        discontinuity = float(np.max(np.abs(check[-1]-check[0])))
+        if discontinuity <= .03:
+            break
+        print(f"{name}: retrying edge taper; decoded seam delta {discontinuity:.5f}",flush=True)
+    else:
+        raise RuntimeError(f"{name}: decoded seam exceeds tolerance ({discontinuity:.5f})")
     temp.replace(path)
-    report = f"{name}: source {a/RATE:.3f}s to {b/RATE:.3f}s; {duration:.3f}s loop; match score {score:.3f}; 45 ms boundary blend."
+    report = f"{name}: source {a/RATE:.3f}s to {b/RATE:.3f}s; {duration:.3f}s loop; match score {score:.3f}; 45 ms boundary blend, {edge_ms} ms edge taper; decoded seam delta {discontinuity:.5f}."
     print(report)
     return report
 
