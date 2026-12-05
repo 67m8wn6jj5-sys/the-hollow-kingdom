@@ -159,13 +159,14 @@ func make_music() -> void:
 	if OS.has_feature("web"):
 		music_player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	add_child(music_player)
-	music_player.finished.connect(advance_music)
+	music_player.finished.connect(play_music)
 	for name in MUSIC_FILES:
 		var path: String = "res://music/%s.ogg" % name
 		if ResourceLoader.exists(path):
 			var track: AudioStreamOggVorbis = load(path) as AudioStreamOggVorbis
 			if track != null:
-				track.loop = false
+				track.loop = true
+				track.loop_offset = 0.0
 				music_tracks.append(track)
 
 func play_music() -> void:
@@ -178,11 +179,13 @@ func play_music() -> void:
 	music_player.volume_db = MUSIC_VOLUME_DB
 	music_player.play()
 
-func advance_music() -> void:
+func select_stage_music(stage: int) -> void:
 	if music_tracks.is_empty():
 		return
-	music_index = (music_index + 1) % music_tracks.size()
-	play_music()
+	var next_index: int = posmod(stage - 1, music_tracks.size())
+	if next_index != music_index:
+		music_index = next_index
+		play_music()
 
 func toggle_music() -> void:
 	music_muted = not music_muted
@@ -319,6 +322,7 @@ func neighbors(cell: Vector2i) -> Array[Vector2i]:
 
 func start_level() -> void:
 	stop_sound("draw")
+	select_stage_music(level)
 	mascot_match = 0
 	mascot_reaction_time = 0.0
 	mascot_reaction_duration = 0.0
@@ -1634,10 +1638,14 @@ func run_self_test() -> void:
 	var success: bool = resolve(Vector2i(0, 1)) == 4 and board.is_empty() and score == 50 and startup_ok
 	var music_ok: bool = music_tracks.size() == MUSIC_FILES.size() and music_player != null
 	for track in music_tracks:
-		music_ok = music_ok and track.get_length() > 90.0 and not track.loop
+		music_ok = music_ok and track.get_length() >= 19.5 and track.get_length() <= 45.5 and track.loop and is_zero_approx(track.loop_offset)
 	var original_music_index: int = music_index
-	advance_music()
-	music_ok = music_ok and music_index == (original_music_index + 1) % MUSIC_FILES.size()
+	select_stage_music(2)
+	music_ok = music_ok and music_index == 1
+	select_stage_music(2)
+	music_ok = music_ok and music_index == 1
+	select_stage_music(4)
+	music_ok = music_ok and music_index == 0
 	press(Vector2(596, 255))
 	music_ok = music_ok and music_muted and not muted
 	press(Vector2(536, 255))
