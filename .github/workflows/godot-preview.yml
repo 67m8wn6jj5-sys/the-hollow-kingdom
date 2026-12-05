@@ -132,58 +132,98 @@ jobs:
           make(select(impact,'impactsoft','heavy')[0],'ceiling_0',.4)
           PY
           printf '%s\n' 'CC0 sources: Ben Jaszczak and Brian Nelson (Still North Media), https://opengameart.org/content/medieval-sound-effects-weapon-textures ; Kenney Impact Sounds and Interface Sounds, https://kenney.nl/assets/impact-sounds and https://kenney.nl/assets/interface-sounds ; farfadet46, https://opengameart.org/content/bubbles-pop . Kenney sample mirror: https://cc0-sounds.exi.software/ ; mono PCM, silence trimmed, peak balanced; pop variants resampled. If OpenGameArt pop is unavailable, Kenney soft impact is used.' > godot/sfx/SOURCES.txt
-      - name: Install approved short bow draw sample
+      - name: Import minimally edited real longbow recordings
         shell: bash
         run: |
           set -euo pipefail
-          if grep -q 'SFXMint Quick Bow Draw 09' godot/sfx/SOURCES.txt; then
-            echo 'Using cached short bow draw'
+          if grep -q 'REAL_LONGBOW_V1:' godot/sfx/SOURCES.txt; then
+            echo 'Using committed original longbow recordings'
             exit 0
           fi
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          if ! curl --fail --location --retry 2 --connect-timeout 10 --max-time 60 'https://sfxmint.com/dl/bow-draw-09.mp3' -o "$tmp/draw.mp3"; then
-            echo '::warning::Approved SFXMint sample unavailable; retaining existing quieter draw sound.'
-            exit 0
-          fi
-          if ! command -v ffmpeg >/dev/null || ! command -v python3 >/dev/null; then
-            if ! (apt-get update && apt-get install -y --no-install-recommends ffmpeg python3); then
-              echo '::warning::Audio converter unavailable; retaining existing quieter draw sound.'
-              exit 0
+          for dep in ffmpeg 7z python3 curl; do
+            if ! command -v "$dep" >/dev/null; then
+              apt-get update && apt-get install -y --no-install-recommends ffmpeg p7zip-full python3 curl ca-certificates
+              break
             fi
-          fi
-          if ! ffmpeg -nostdin -v error -i "$tmp/draw.mp3" -ac 1 -ar 44100 -f s16le "$tmp/draw.pcm"; then
-            echo '::warning::Approved audio could not be decoded; retaining existing quieter draw sound.'
-            exit 0
-          fi
-          if ! python3 - "$tmp/draw.pcm" <<'PY'
-          import array, pathlib, sys, wave, os
-          samples = array.array('h')
-          samples.frombytes(pathlib.Path(sys.argv[1]).read_bytes())
-          if sys.byteorder != 'little': samples.byteswap()
-          peak = max(map(abs, samples), default=0)
-          if peak < 50: raise ValueError('Silent source')
-          active = [i for i, x in enumerate(samples) if abs(x) >= max(30, int(peak * .025))]
-          start = max(0, active[0] - 176)
-          stop = min(len(samples), active[-1] + 441, start + 30870)
-          samples = samples[start:stop]
-          if len(samples) < 1000: raise ValueError('Draw sample too short')
-          gain = 16000 / max(map(abs, samples))
-          pcm = array.array('h', (int(x * gain * min(1, i / 132, (len(samples)-1-i) / 441)) for i, x in enumerate(samples)))
-          if max(map(abs, pcm)) < 500: raise ValueError('Invalid processed sample')
-          if sys.byteorder != 'little': pcm.byteswap()
-          dest = pathlib.Path('godot/sfx/draw_0.wav')
-          pending = dest.with_suffix('.tmp')
-          with wave.open(str(pending), 'wb') as w:
-              w.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
-              w.writeframes(pcm.tobytes())
-          os.replace(pending, dest)
+          done
+          python3 - <<'PY'
+          import array, math, pathlib, re, subprocess, sys, tempfile, wave
+          root = pathlib.Path('godot/sfx')
+          rate = 44100
+          def norm(s):
+              return re.sub(r'[^a-z0-9]', '', s.lower())
+          def choices(folder, action):
+              return sorted(p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in ('.wav','.ogg','.flac') and 'englishlongbow' in norm(str(p.relative_to(folder))) and action in norm(str(p.relative_to(folder))))
+          def pcm(src):
+              out = array.array('h')
+              out.frombytes(subprocess.check_output(['ffmpeg','-nostdin','-v','error','-i',str(src),'-ac','1','-ar',str(rate),'-f','s16le','-']))
+              if sys.byteorder != 'little': out.byteswap()
+              if len(out)<rate//5 or max(map(abs,out),default=0)<100: raise ValueError('Invalid recording: '+str(src))
+              return out
+          def draw_excerpt(x):
+              # Look for a sustained textured creak in a later section of the
+              # original recording rather than the initial nock or old excerpt.
+              n = int(.18*rate)
+              hop = rate//100
+              first = min(int(1.45*rate), max(0,len(x)-n))
+              best = None
+              for i in range(first,len(x)-n+1,hop):
+                  q = x[i:i+n]
+                  rms = math.sqrt(sum(v*v for v in q)/n)
+                  peak = max(map(abs,q))
+                  if peak<120 or rms<25: continue
+                  # Favor sustained movement over isolated hard clicks.
+                  crest = peak/max(rms,1)
+                  score = rms / max(1.0,crest/3.0)
+                  if best is None or score>best[0]: best=(score,i)
+              if best is None: raise ValueError('No audible later draw excerpt')
+              return x[best[1]:best[1]+n],best[1]/rate
+          def shot_excerpt(x):
+              # Isolate the first strong fast transient, not the target impact
+              # or later echoes. Do not time-stretch or pitch-shift.
+              n = int(.115*rate)
+              peak = max(map(abs,x))
+              threshold = max(150,int(peak*.15))
+              onset = next(i for i,v in enumerate(x) if abs(v)>=threshold)
+              begin = max(0,onset-int(.002*rate))
+              if begin+n>len(x): raise ValueError('Short shot excerpt')
+              return x[begin:begin+n],begin/rate
+          def save(name, x, maxpeak):
+              peak=max(map(abs,x))
+              if peak<100: raise ValueError('Silent excerpt: '+name)
+              # Only gain and very short edge fades; no EQ or synthesis.
+              gain=maxpeak/peak
+              y=array.array('h',(round(v*gain*min(1,i/88,(len(x)-1-i)/352)) for i,v in enumerate(x)))
+              if max(map(abs,y))<500 or y[0]!=0 or y[-1]!=0: raise ValueError('Invalid output: '+name)
+              if sys.byteorder!='little': y.byteswap()
+              with wave.open(str(root/(name+'.wav')),'wb') as w:
+                  w.setparams((1,2,rate,0,'NONE','not compressed'))
+                  w.writeframes(y.tobytes())
+          with tempfile.TemporaryDirectory() as temp:
+              tmp=pathlib.Path(temp)
+              folder=tmp/'bow'
+              folder.mkdir()
+              for index in (1,2):
+                  name=f'medieval_sfx_textures_{index}_of_2.7z'
+                  archive=tmp/name
+                  subprocess.run(['curl','-fL','--retry','2','--connect-timeout','15','--max-time','180','https://opengameart.org/sites/default/files/'+name,'-o',str(archive)],check=True)
+                  subprocess.run(['7z','x','-y','-o'+str(folder),str(archive)],check=True,stdout=subprocess.DEVNULL)
+                  if choices(folder,'draw') and choices(folder,'shoot'): break
+              draws,shots=choices(folder,'draw'),choices(folder,'shoot')
+              if not draws or not shots: raise ValueError('Original longbow recordings not found')
+              # Prefer a separate take when one exists; otherwise crop later
+              # in the original draw recording and isolate the first shot.
+              draw_src=draws[1] if len(draws)>1 else draws[0]
+              shot_src=shots[1] if len(shots)>1 else shots[0]
+              draw,draw_at=draw_excerpt(pcm(draw_src))
+              shot,shot_at=shot_excerpt(pcm(shot_src))
+              save('draw_0',draw,13500)
+              save('shoot_0',shot,17000)
+              with (root/'SOURCES.txt').open('a',encoding='utf-8') as f:
+                  f.write('\\nREAL_LONGBOW_V1: Ben Jaszczak & Brian Nelson (Still North Media), CC0, https://opengameart.org/node/146862. Original English longbow recordings, mono PCM 44100 Hz 16-bit; only excerpt selection, gain and edge fades; no synthesis, EQ or pitch shift. Supersedes previous bow edits.\\n')
+                  f.write(f'Draw: {draw_src.name}, {draw_at:.3f}s offset, 0.180s duration. Release: {shot_src.name}, {shot_at:.3f}s offset, 0.115s duration.\\n')
+              print('Imported original recordings:',draw_src.name,draw_at,shot_src.name,shot_at)
           PY
-          then
-            echo '::warning::Approved audio validation failed; retaining existing quieter draw sound.'
-            exit 0
-          fi
-          printf '%s\n' 'Draw replacement: SFXMint Quick Bow Draw 09 (CC0 1.0), https://sfxmint.com/sounds/bow-draw-09; mono PCM, trimmed and peak balanced.' >> godot/sfx/SOURCES.txt
       - run: godot --headless --path godot --editor --import --quit
       - name: Run match-three mechanics checks
         shell: bash
