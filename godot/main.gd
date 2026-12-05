@@ -91,7 +91,7 @@ var music_muted: bool = false
 var music_player: AudioStreamPlayer
 var music_tracks: Array[AudioStreamOggVorbis] = []
 var music_index: int = 0
-const MUSIC_FILES = ["winter", "mountain_king", "beethoven_5"]
+const MUSIC_FILES = ["bach_c_minor", "chopin_fantaisie", "chopin_revolutionary"]
 const MUSIC_VOLUME_DB: float = -9.0
 var testing: bool = false
 var start_pending: bool = true

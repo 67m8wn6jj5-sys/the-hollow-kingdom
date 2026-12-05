@@ -224,13 +224,13 @@ jobs:
                   f.write(f'Draw: {draw_src.name}, {draw_at:.3f}s offset, 0.180s duration. Release: {shot_src.name}, {shot_at:.3f}s offset, 0.115s duration.\\n')
               print('Imported original recordings:',draw_src.name,draw_at,shot_src.name,shot_at)
           PY
-      - name: Bundle licensed classical recordings
+      - name: Bundle licensed classical piano recordings
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p godot/music
-          if test -s godot/music/winter.ogg && test -s godot/music/mountain_king.ogg && test -s godot/music/beethoven_5.ogg && test -s godot/music/SOURCES.txt; then
-            echo 'Using committed classical recordings'
+          if test -s godot/music/bach_c_minor.ogg && test -s godot/music/chopin_fantaisie.ogg && test -s godot/music/chopin_revolutionary.ogg && grep -q 'PIANO_SOUNDTRACK_V1' godot/music/SOURCES.txt; then
+            echo 'Using committed piano recordings'
             exit 0
           fi
           if ! command -v ffmpeg >/dev/null; then
@@ -239,25 +239,20 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           import_track() {
-            local name="$1" url="$2" excerpt="$3"
-            curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 --user-agent 'BubbleForge/1.0 (public-domain game soundtrack; GitHub 67m8wn6jj5-sys/the-hollow-kingdom)' "$url" -o "$tmp/$name.ogg"
-            local filter='loudnorm=I=-18:TP=-2:LRA=11'
-            local -a duration=()
-            if [ "$excerpt" = yes ]; then
-              filter="$filter,afade=t=out:st=118:d=2"
-              duration=(-t 120)
-            fi
-            ffmpeg -nostdin -v error -y -i "$tmp/$name.ogg" -vn -af "$filter" "${duration[@]}" -ar 44100 -ac 2 -c:a libvorbis -q:a 4 "godot/music/$name.ogg"
+            local name="$1" url="$2"
+            curl --fail --location --retry 3 --connect-timeout 15 --max-time 300 --user-agent 'BubbleForge/1.0 (public-domain game soundtrack; GitHub 67m8wn6jj5-sys/the-hollow-kingdom)' "$url" -o "$tmp/$name.source"
+            ffmpeg -nostdin -v error -y -i "$tmp/$name.source" -vn -af 'loudnorm=I=-18:TP=-2:LRA=11' -ar 44100 -ac 2 -c:a libvorbis -q:a 3 "godot/music/$name.ogg"
             test -s "godot/music/$name.ogg"
           }
-          import_track winter 'https://upload.wikimedia.org/wikipedia/commons/9/9c/The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Winter%2C_RV_297_-_I._Allegro_non_molto.ogg' yes
-          import_track mountain_king 'https://upload.wikimedia.org/wikipedia/commons/b/bb/Musopen_-_In_the_Hall_Of_The_Mountain_King.ogg' no
-          import_track beethoven_5 'https://upload.wikimedia.org/wikipedia/commons/e/e6/Ludwig_van_Beethoven_-_symphony_no._5_in_c_minor%2C_op._67_-_i._allegro_con_brio.ogg' yes
+          import_track bach_c_minor 'https://upload.wikimedia.org/wikipedia/commons/4/4d/Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier%2C_Book_1_-_03_Prelude_No._2_in_C_minor%2C_BWV_847.ogg'
+          import_track chopin_fantaisie 'https://upload.wikimedia.org/wikipedia/commons/d/d6/Chopin_-_Impromptu_No._4_in_C-sharp_minor%2C_Op._66_%27Fantaisie-Impromptu%27_%28Frank_Levy%29.flac'
+          import_track chopin_revolutionary 'https://upload.wikimedia.org/wikipedia/commons/8/8a/Chopin_-_12_%C3%89tudes%2C_Op._10_-_No._12_in_C_minor_%27Revolutionary%27_%28Edward_Neeman%29.flac'
           cat > godot/music/SOURCES.txt <<'EOF'
-          Vivaldi: Winter, RV 297, I. Allegro non molto. The Modena Chamber Orchestra (via Musopen); recording marked public domain by copyright holder. Source: https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Winter,_RV_297_-_I._Allegro_non_molto.ogg
-          Grieg: In the Hall of the Mountain King. Czech National Symphony Orchestra / Musopen Symphony Orchestra; released into public domain by Musopen. Source: https://commons.wikimedia.org/wiki/File:Musopen_-_In_the_Hall_Of_The_Mountain_King.ogg
-          Beethoven: Symphony No. 5, I. Allegro con brio. Skidmore College Orchestra (via Musopen); public domain recording; performer credited here. Source: https://commons.wikimedia.org/wiki/File:Ludwig_van_Beethoven_-_symphony_no._5_in_c_minor,_op._67_-_i._allegro_con_brio.ogg
-          Edits: stereo Vorbis, loudness balancing, first 120 seconds with a two-second fade for Vivaldi and Beethoven. Grieg is complete. No music downloads during gameplay.
+          PIANO_SOUNDTRACK_V1
+          J. S. Bach: Prelude No. 2 in C minor, BWV 847. Kimiko Ishizaka, Open Well-Tempered Clavier (2015), CC0 1.0. Source: https://commons.wikimedia.org/wiki/File:Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier,_Book_1_-_03_Prelude_No._2_in_C_minor,_BWV_847.ogg
+          Frederic Chopin: Fantaisie-Impromptu, Op. 66. Frank Levy, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_Impromptu_No._4_in_C-sharp_minor,_Op._66_%27Fantaisie-Impromptu%27_(Frank_Levy).flac
+          Frederic Chopin: Revolutionary Etude, Op. 10 No. 12. Edward Neeman, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_12_%C3%89tudes,_Op._10_-_No._12_in_C_minor_%27Revolutionary%27_(Edward_Neeman).flac
+          Edits: complete piano performances, stereo Vorbis and loudness balancing; no cuts, pitch changes, synthesis or music downloads during gameplay.
           EOF
       - run: godot --headless --path godot --editor --import --quit
       - name: Run match-three mechanics checks
