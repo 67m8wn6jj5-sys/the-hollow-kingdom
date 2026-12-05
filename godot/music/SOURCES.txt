@@ -1,4 +1,5 @@
-Vivaldi: Winter, RV 297, I. Allegro non molto. The Modena Chamber Orchestra (via Musopen); recording marked public domain by copyright holder. Source: https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Winter,_RV_297_-_I._Allegro_non_molto.ogg
-Grieg: In the Hall of the Mountain King. Czech National Symphony Orchestra / Musopen Symphony Orchestra; released into public domain by Musopen. Source: https://commons.wikimedia.org/wiki/File:Musopen_-_In_the_Hall_Of_The_Mountain_King.ogg
-Beethoven: Symphony No. 5, I. Allegro con brio. Skidmore College Orchestra (via Musopen); public domain recording; performer credited here. Source: https://commons.wikimedia.org/wiki/File:Ludwig_van_Beethoven_-_symphony_no._5_in_c_minor,_op._67_-_i._allegro_con_brio.ogg
-Edits: stereo Vorbis, loudness balancing, first 120 seconds with a two-second fade for Vivaldi and Beethoven. Grieg is complete. No music downloads during gameplay.
+PIANO_SOUNDTRACK_V1
+J. S. Bach: Prelude No. 2 in C minor, BWV 847. Kimiko Ishizaka, Open Well-Tempered Clavier (2015), CC0 1.0. Source: https://commons.wikimedia.org/wiki/File:Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier,_Book_1_-_03_Prelude_No._2_in_C_minor,_BWV_847.ogg
+Frederic Chopin: Fantaisie-Impromptu, Op. 66. Frank Levy, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_Impromptu_No._4_in_C-sharp_minor,_Op._66_%27Fantaisie-Impromptu%27_(Frank_Levy).flac
+Frederic Chopin: Revolutionary Etude, Op. 10 No. 12. Edward Neeman, Musopen Set Chopin Free, recording released into public domain worldwide by Musopen. Source: https://commons.wikimedia.org/wiki/File:Chopin_-_12_%C3%89tudes,_Op._10_-_No._12_in_C_minor_%27Revolutionary%27_(Edward_Neeman).flac
+Edits: complete piano performances, stereo Vorbis and loudness balancing; no cuts, pitch changes, synthesis or music downloads during gameplay.
