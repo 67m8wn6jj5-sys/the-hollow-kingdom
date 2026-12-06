@@ -279,6 +279,11 @@ jobs:
       - name: Add landscape fullscreen and iPhone Home Screen support
         shell: bash
         run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends python3
+          fi
+          python3 --version
           python3 - <<'PY'
           from pathlib import Path
           page = Path('web-build/index.html')
